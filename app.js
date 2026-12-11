@@ -260,22 +260,22 @@
     }
     draw();
   }
-  function tableHtml(rows) {
-    // 3+ columns of long text: shown as labelled cards on phones instead of a cramped grid
-    var cards = rows[0].length > 2 && rows.some(function (r) { return r.some(function (c) { return c.length > 40; }); });
+  function tableHtml(rows, note) {
+    // 3+ columns of long text or long headings: shown as labelled cards on phones instead of a cramped grid
+    var cards = rows[0].length > 2 && (rows[0].join('').length > 40 || rows.some(function (r) { return r.some(function (c) { return c.length > 40; }); }));
     return '<div class="sv-table-wrap" role="region" aria-label="Table" tabindex="0"><table class="sv-table' + (cards ? ' cards' : '') + '"><thead><tr>' +
       rows[0].map(function (c) { return '<th scope="col">' + esc(c) + '</th>'; }).join('') + '</tr></thead><tbody>' +
       rows.slice(1).map(function (r) { return '<tr>' + r.map(function (c, i) { return '<td data-label="' + esc(rows[0][i] || '') + '">' + esc(c) + '</td>'; }).join('') + '</tr>'; }).join('') +
-      '</tbody></table></div>';
+      '</tbody></table></div>' + (note ? '<p class="muted small sv-table-note">' + esc(note) + '</p>' : '');
   }
   function reader(id) {
     var x = BY_ID[id];
     if (!x) return go('#/handouts');
     root.innerHTML = '<div class="page page-review"><header class="rv-head"><div class="btn-row"><button type="button" class="btn btn-ghost btn-sm" id="readBack">‹ Back</button><a class="btn btn-ghost btn-sm" href="' + encodeURI(x.file) + '" target="_blank" rel="noopener">Open PDF</a></div>' +
       '<h1 class="rv-cat">' + esc(x.title) + '</h1><p class="rv-sub">' + esc(groupName(x) + ' · ' + where(x)) + '</p></header><article class="panel sv-doc">' + x.blocks.map(function (b) {
-        if (b.t === 't') return tableHtml(b.r);
+        if (b.t === 't') return tableHtml(b.r, b.n);
         return b.t === 'h' ? '<h3>' + esc(b.x) + '</h3>' : '<p' + (b.t === 'b' ? ' class="l' + b.l + '"' : '') + '>' + esc(b.x) + '</p>';
-      }).join('') + '<p class="muted small">Text extracted from the PDF. Tables drawn with lines are rebuilt; for figures, pictures of tables and code layout, use Open PDF.</p></article></div>';
+      }).join('') + '<p class="muted small">Text extracted from the PDF. Tables are rebuilt from the PDF; for figures and code layout, use Open PDF.</p></article></div>';
     byId('readBack').onclick = function () { history.length > 1 ? history.back() : go('#/review'); };
   }
 

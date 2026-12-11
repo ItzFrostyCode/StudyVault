@@ -22,7 +22,7 @@ import questions_gd
 import questions_itsm
 import questions_ias
 import questions_nt2
-from reviewed import ADD, DROP, FIX, LISTS, TITLES
+from reviewed import ADD, DROP, FIX, LISTS, PICTURE_TABLES, TITLES
 
 WRITTEN = [questions_cgp, questions_gd, questions_itsm, questions_ias, questions_nt2]  # questions written by hand, sentence by sentence
 
@@ -545,6 +545,17 @@ def drop_misfiled(items, skipped):
     return kept
 
 
+def reader_blocks(item):
+    """What Read handout shows: the text with ruled tables rebuilt, plus the tables typed in from pictures."""
+    view = blocks_of(item['pages'], item['tables'])
+    for caption, rows, note in PICTURE_TABLES.get(item['id'], []):
+        at = next((i for i, b in enumerate(view) if b['t'] != 't' and b['x'].startswith(caption)), None)
+        if at is None:
+            sys.exit('PICTURE_TABLES: caption not found in %s: %s' % (item['rel'], caption))
+        view.insert(at, dict(t='t', l=0, r=rows, n=note, p=view[at]['p']))
+    return view
+
+
 def main(sources):
     missing = [s for s in sources if not os.path.isdir(s)]
     if missing:
@@ -574,7 +585,10 @@ def main(sources):
             q['id'] = '%s-%s' % (item['id'], hashlib.sha1(json.dumps([q['k'], q['a'], q['q']]).encode()).hexdigest()[:8])
         handouts.append(dict(id=item['id'], program=program, year=year, sem=sem, subject=subject, term=term,
                              title=TITLES.get(item['id']) or title_of(item, blocks), n=number_of(item['name']), file='handouts/' + rel,
-                             blocks=blocks_of(item['pages'], item['tables']), questions=questions))
+                             blocks=reader_blocks(item), questions=questions))
+    lost = set(PICTURE_TABLES) - {h['id'] for h in handouts}
+    if lost:
+        sys.exit('PICTURE_TABLES: no handout with id %s' % ', '.join(sorted(lost)))
     order = TERMS + [NO_TERM]
     handouts.sort(key=lambda h: (h['program'], h['year'] == 'Other Subjects', -ord(h['year'][0]), h['sem'], h['subject'],
                                  order.index(h['term']), h['n'], h['title']))

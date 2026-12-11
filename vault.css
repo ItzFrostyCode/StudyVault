@@ -45,3 +45,4 @@ textarea.sv-input { min-height: 150px; resize: vertical; }
   .sv-table.cards td::before { content: attr(data-label); display: block; font-size: 0.75rem; font-weight: 600; color: var(--c-text-3); }
   .sv-table.cards td:first-child { font-weight: 600; color: var(--text-primary); padding-top: 8px; }
 }
+.sv-doc .sv-table-note { margin: -8px 0 16px; }

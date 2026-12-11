@@ -6,7 +6,24 @@ DROP   term questions that were not real definitions
 FIX    term answer -> {'a': better answer, 'q': better prompt}
 ADD    definitions the automatic reading got wrong or missed: (answer, prompt with _____)
 LISTS  every enumeration, hand-traced: (prompt, [items]). They replace the automatic ones.
+PICTURE_TABLES  tables printed as pictures, typed in from the picture: (caption they sit above, rows, note).
+                Shown in Read handout only; questions never come from them.
 """
+
+# Tables that are pictures in the PDF (no text to extract), typed in from the picture (2026-12-12).
+PICTURE_TABLES = {
+    'f90a6e9e3b': [  # IT Service Systems Economics Part I, page 3: bar chart "Top global IT service players in projected revenues"
+        ('Table 1. Projected revenues per IT service market in 2023',
+         [['Country', 'IT Consulting & Implementation', 'BPO', 'IT Outsourcing', 'Other IT Services'],
+          ['US', '24.5', '127.9', '168', '134.3'],
+          ['UK', '4.7', '24.04', '32', '25.47'],
+          ['Japan', '4.4', '21.96', '33', '23.96'],
+          ['China', '4.4', '23.13', '26', '19.75'],
+          ['Germany', '3.5', '14.48', '45', '18.17']],
+         'Revenue in billions (US$), as labelled on the chart. The chart labels Germany\u2019s IT Outsourcing 45, '
+         'but the handout text says $25 billion, which matches Germany\u2019s $61 billion total.'),
+    ],
+}
 
 # Titles as printed on the handout where the file name differs.
 TITLES = {'aef0b80e76': 'Textures, Lighting, and Shadows', 'e9aa0c591e': 'Gameplay'}

@@ -29,7 +29,7 @@ Every question is cut from the handout's own sentences, with its page number:
 - Enumeration: a heading or lead-in followed by a list (multiple choice asks for the correct list).
 
 Tables drawn with lines in the PDF are rebuilt as real tables in **Read handout** (questions still come from the plain text).
-Tables that are pictures in the PDF can only be seen with **Open PDF**.
+Tables that are pictures in the PDF are typed in by hand in `PICTURE_TABLES` in `tools/reviewed.py`.
 
 `tools/reviewed.py` holds the corrections and the hand-traced enumerations for the current handouts;
 the build stops if anything in it is not in the PDF. A newly added handout has automatic questions only.
