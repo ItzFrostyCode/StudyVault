@@ -543,7 +543,7 @@
     var h = '<div class="page">' + head('Progress', 'Weak Areas', 'Questions you missed (until you get them right) or marked difficult.');
     if (!ids.length) { root.innerHTML = h + '<p class="muted">Nothing here yet.</p></div>'; return; }
     h += '<div class="btn-row"><button type="button" class="btn btn-primary" id="weakQuiz">Exam on these ' + ids.length + '</button></div><div class="panel"><table class="data-table"><thead><tr><th>Answer</th><th>Subject</th><th>Term</th><th>Missed</th></tr></thead><tbody>' +
-      ids.map(function (id) { var q = Q[id]; return '<tr><td>' + esc([].concat(q.a).join(', ')) + '</td><td>' + esc(q.h.subject) + '</td><td>' + esc(q.h.term) + '</td><td>' + (weak[id] || 0) + '</td></tr>'; }).join('') + '</tbody></table></div>';
+      ids.map(function (id) { var q = Q[id]; return '<tr><td>' + esc([].concat(q.a).join(', ')) + '</td><td data-label="Subject">' + esc(q.h.subject) + '</td><td data-label="Term">' + esc(q.h.term) + '</td><td data-label="Missed">' + (weak[id] || 0) + '</td></tr>'; }).join('') + '</tbody></table></div>';
     root.innerHTML = h + '</div>';
     byId('weakQuiz').onclick = function () {
       startQuiz(shuffle(ids.map(function (id) { return makeItem(Q[id], false); })), 'Weak areas');

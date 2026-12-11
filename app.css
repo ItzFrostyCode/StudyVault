@@ -201,7 +201,7 @@ a.active .nav-icon { opacity: 1; }
 .src-cyberq_desc { background: rgba(117, 183, 173, 0.18); color: #A9DAD2; }
 .src-cyberquotient { background: rgba(150, 125, 205, 0.18); color: #CDBDF0; }
 .tag, .term-chip { display: inline-flex; align-items: center; min-height: 24px; padding: 2px 10px; border-radius: var(--radius-pill); font-size: 0.78rem; background: var(--c-elevated); color: var(--c-text-2); max-width: 100%; overflow-wrap: anywhere; }
-.term-chip { color: var(--c-lime); background: var(--accent-teal-deep); }
+.term-chip { color: var(--success-text); background: var(--success-bg); }
 .tag-ok { color: var(--success-text); background: var(--c-green-tint); }
 .tag-bad { color: var(--danger-text); background: var(--c-red-tint); }
 .tag-warn { color: var(--warning-text); background: var(--c-amber-tint); }
@@ -412,12 +412,13 @@ input[type="range"] { flex: 1 1 160px; min-height: var(--tap); accent-color: var
   .data-table tr { display: block; padding: 8px 0; border-bottom: 1px solid var(--border-secondary); }
   .data-table td { display: flex; justify-content: space-between; gap: 12px; border: 0; padding: 3px 0; }
   .data-table td:first-child { font-weight: 700; display: block; }
+  .data-table td[data-label]::before { content: attr(data-label); color: var(--c-text-3); font-size: 0.8rem; }
 }
 
 /* ------------------------------------------------------- history & lists */
 .activity-list { list-style: none; display: flex; flex-direction: column; margin-bottom: 12px; }
 .activity-list li { display: flex; flex-direction: column; padding: 10px 0; border-bottom: 1px solid var(--border-secondary); font-size: 0.9rem; }
-.activity-list a { font-weight: 600; text-decoration: none; min-height: 28px; display: inline-flex; align-items: center; }
+.activity-list a { font-weight: 600; text-decoration: none; min-height: 44px; display: inline-flex; align-items: center; }
 .history-list { list-style: none; display: flex; flex-direction: column; gap: 8px; }
 .history-link { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px; min-height: 64px; background: var(--c-card); border-radius: var(--radius-lg); color: var(--c-text); text-decoration: none; }
 .history-link:hover { background: var(--surface-secondary); color: var(--c-text); }
@@ -530,10 +531,10 @@ details.explain[open] > summary::after, details.explain-extra[open] > summary::a
 
 /* colour appears only once a mark is on */
 
-/* Exam card: question number and pills on one row; a long category name is shortened */
-.ex-card .ex-meta { flex-wrap: nowrap; min-width: 0; }
+/* Exam card: number, subject and term on one row; the handout title follows, on its own row when there is no room, shortened only if wider than the card */
+.ex-card .ex-meta { flex-wrap: wrap; min-width: 0; row-gap: 6px; }
 .ex-card .ex-meta > * { flex: none; white-space: nowrap; }
-.ex-card .ex-meta > .tag-cat { display: block; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ex-card .ex-meta > .tag-cat { order: 1; display: block; flex: 0 1 auto; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .ex-num { font-weight: 700; color: var(--text-primary); font-variant-numeric: tabular-nums; }
 @media (max-width: 479px) { .ex-card .ex-meta { gap: 5px; } .ex-card .ex-meta > .tag, .ex-card .ex-meta > .src-badge { padding-left: 8px; padding-right: 8px; font-size: 0.75rem; } }
 /* every pill the same height, text centred */
@@ -979,3 +980,6 @@ body.in-concept .app-footer { display: none; }
   .cm .cm-actions .btn { flex: 1 1 0; min-width: 0; min-height: 46px; padding: 0 6px; letter-spacing: 0; white-space: nowrap; }
   .cm .cm-clock, .cm .cm-stats { width: 100%; text-align: center; }
 }
+
+/* Handouts: the course/year line sits under the subject name */
+.prep-group label > .muted { display: block; margin-top: 2px; font-weight: 400; }
