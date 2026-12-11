@@ -1,0 +1,25 @@
+/* Only what StudyVault needs on top of the shared CyberQ styles (styles.css, app.css). */
+.sv-chips { display: flex; flex-direction: column; gap: 10px; margin-bottom: 18px; }
+.sv-chips .src-terms { flex-wrap: wrap; margin: 0; }
+.sv-chips .src-terms > span { min-width: 72px; }
+.sv-doc { overflow-wrap: anywhere; }
+.sv-doc h3 { margin: 22px 0 8px; font-size: 1.05rem; }
+.sv-doc p { margin: 0 0 10px; line-height: 1.65; }
+.sv-doc .l1, .sv-doc .l2, .sv-doc .l3 { position: relative; padding-left: 18px; }
+.sv-doc .l2 { margin-left: 22px; }
+.sv-doc .l3 { margin-left: 44px; }
+.sv-doc .l1::before, .sv-doc .l2::before, .sv-doc .l3::before { content: "•"; position: absolute; left: 3px; opacity: .7; }
+.sv-doc .l2::before { content: "◦"; }
+.sv-doc .l3::before { content: "▪"; }
+.sv-input { width: 100%; box-sizing: border-box; font: inherit; color: inherit; background: transparent; border: 1px solid var(--border, #2a3745); border-radius: 10px; padding: 12px 14px; }
+textarea.sv-input { min-height: 150px; resize: vertical; }
+.sv-source { white-space: pre-line; }
+.sv-card-terms { flex-wrap: wrap; gap: 6px; margin: 0 0 12px; }
+.sv-card-terms button:disabled { opacity: .35; cursor: not-allowed; }
+.sv-group { margin-top: 22px; scroll-margin-top: 70px; }
+.sv-group > .rv-sub { margin-bottom: 10px; }
+.sv-group[hidden] { display: none; }
+.page-review .rv-q[hidden] { display: none; }
+.page-review .sv-card-terms { display: flex; margin: 10px 0 12px; }
+.page-review .sv-card-terms button { min-height: 36px; padding: 0 14px; border: 1px solid var(--border-primary); border-radius: var(--radius-sm); background: transparent; color: inherit; font-weight: 600; cursor: pointer; }
+.page-review .sv-card-terms button[aria-pressed="true"] { background: var(--btn-primary); border-color: var(--btn-primary); color: var(--text-on-primary); }

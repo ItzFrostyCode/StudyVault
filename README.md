@@ -1,0 +1,44 @@
+# StudyVault
+
+Review and quiz from school handouts only. No timer. Progress is saved in the browser.
+
+## Open
+
+Double-click `index.html`, or:
+
+    python3 -m http.server 8080
+
+then open http://localhost:8080.
+
+## Add or update handouts
+
+    python3 -m pip install pypdfium2
+    python3 tools/build.py
+
+By default it reads `~/Documents/Projects/Websites/4th Year/1st Semester` (ICT 4th Year, 1st Semester).
+Euthenics is left out. Activity, lab, task performance, quiz, assignment, seatwork, checklist and worksheet files are skipped,
+and so are whole books.
+
+## How questions are made
+
+Every question is cut from the handout's own sentences, with its page number:
+
+- Term questions (multiple choice or typed): "Term - definition" or "Term is ..." statements.
+  Wrong choices are other terms from the same handout, then from the same subject when the handout has too few.
+- Enumeration: a heading or lead-in followed by a list (multiple choice asks for the correct list).
+
+`tools/reviewed.py` holds the corrections and the hand-traced enumerations for the current handouts;
+the build stops if anything in it is not in the PDF. A newly added handout has automatic questions only.
+
+Text is extracted automatically, so check **Open PDF** if a question reads oddly.
+
+## Install as an app
+
+Open StudyVault from a web address (GitHub Pages, or `python3 -m http.server` locally), then go to
+**Settings → Install the app**. On iPhone/iPad use Safari's Share → *Add to Home Screen*.
+The installed app opens in its own window and works offline. After changing app files, bump `VERSION` in `sw.js`.
+
+## Handouts are not in this repository
+
+The handout PDFs are school material, so `handouts/` is in `.gitignore` and is never pushed.
+On the published site, **Open PDF** only works on a computer that has the `handouts/` folder locally.

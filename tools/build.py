@@ -1,0 +1,509 @@
+#!/usr/bin/env python3
+"""
+StudyVault builder: gathers school HANDOUTS only (no activity, lab, task performance, quiz,
+assignment, seatwork, checklist or worksheet), copies them into handouts/, and writes data/data.js.
+
+Questions are cut from the handout's own sentences. Nothing is added from outside the file:
+  term        - "Term - definition" / "Term is ..." statements (identification, and multiple choice
+                when the same handout has 3 other terms to use as wrong choices)
+  enumeration - a lead-in or heading followed by a list
+
+Run:  python3 -m pip install pypdfium2   then   python3 tools/build.py [source folder ...]
+"""
+import hashlib, json, os, re, shutil, sys, unicodedata
+
+import pypdfium2 as pdfium
+
+import questions_cgp
+import questions_gd
+import questions_itsm
+import questions_ias
+import questions_nt2
+from reviewed import ADD, DROP, FIX, LISTS, TITLES
+
+WRITTEN = [questions_cgp, questions_gd, questions_itsm, questions_ias, questions_nt2]  # questions written by hand, sentence by sentence
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+HOME = os.path.expanduser('~')
+DEFAULT_SOURCES = [os.path.join(HOME, 'Documents/Projects/Websites/4th Year/1st Semester')]
+EXCLUDED_SUBJECT = re.compile(r'euthenics', re.I)  # its files are dropped, including copies filed elsewhere
+
+NOT_HANDOUT = re.compile(
+    r'activit|laborator|\blab\b|task.?performance|performance|quiz|assignment|seatwork|checklist|worksheet|'
+    r'homework|exercise|hands-on|_ans|\bans\b|answer|assessment.?task|FT-CRD|/extract/|/tp/', re.I)
+STI = re.compile(r'Property of\s*STI|student\.feedback@sti', re.I)
+MAX_PAGES = 60  # longer files are whole books, not handouts
+TERMS = ['Prelim', 'Midterm', 'Prefinal', 'Final']
+NO_TERM = 'No term folder'
+
+# ------------------------------------------------------------------ gather
+
+def term_of(part):
+    p = part.strip().lower().rstrip('s')
+    return {'prelim': 'Prelim', 'midterm': 'Midterm', 'prefinal': 'Prefinal', 'final': 'Final'}.get(p)
+
+
+def clean_subject(name):
+    return re.sub(r'\s*-\s*SY\d{4}-\w+\s*$', '', name).strip()
+
+
+def classify(source, rel):
+    parts = rel.split(os.sep)
+    base = os.path.basename(source.rstrip('/'))
+    if re.match(r'(1st|2nd) Semester$', base):  # a single semester folder
+        year = os.path.basename(os.path.dirname(source.rstrip('/')))
+        parts = ['Information Technology', year, base] + parts
+    program, year = parts[0], parts[1]
+    if year.lower() == 'random':
+        year, sem, rest = 'Other Subjects', 'No semester folder', parts[2:]
+    else:
+        sem, rest = parts[2], parts[3:]
+    subject = clean_subject(rest[0]) if len(rest) > 1 else 'General'
+    term = next((term_of(p) for p in rest[1:-1] if term_of(p)), NO_TERM)
+    return program, year, sem, subject, term
+
+
+def digest_of(path):
+    with open(path, 'rb') as fh:
+        return hashlib.sha1(fh.read()).hexdigest()[:10]
+
+
+def gather(sources):
+    found, skipped = {}, []
+    excluded = {digest_of(os.path.join(folder, name))
+                for source in sources for folder, _, files in os.walk(source)
+                if EXCLUDED_SUBJECT.search(os.path.relpath(folder, source)) for name in files}
+    for source in sources:
+        for folder, dirs, files in os.walk(source):
+            dirs.sort()
+            for name in sorted(files):
+                path = os.path.join(folder, name)
+                rel = os.path.relpath(path, source)
+                if name == '.DS_Store' or NOT_HANDOUT.search('/' + rel):
+                    continue
+                with open(path, 'rb') as fh:
+                    data = fh.read()
+                if not data.startswith(b'%PDF'):
+                    continue
+                digest = hashlib.sha1(data).hexdigest()[:10]
+                if digest in excluded:
+                    continue
+                generic = bool(re.search(r'_Handout_', name))
+                # the same file filed twice: keep the copy with the descriptive name
+                rank = (generic, rel)
+                if digest not in found or rank < found[digest]['rank']:
+                    found[digest] = dict(id=digest, path=path, source=source, rel=rel, name=name, rank=rank)
+    out = []
+    for item in found.values():
+        doc = pdfium.PdfDocument(item['path'])
+        if len(doc) > MAX_PAGES:
+            skipped.append((item['rel'], 'book (%d pages)' % len(doc)))
+            continue
+        pages = [doc[i].get_textpage().get_text_bounded() for i in range(len(doc))]
+        if not (any(STI.search(p) for p in pages) or re.search(r'handout', item['name'], re.I)):
+            skipped.append((item['rel'], 'not a school handout'))
+            continue
+        item['pages'] = pages
+        out.append(item)
+    return out, skipped
+
+# ------------------------------------------------------------------ text -> blocks
+
+HEADER = re.compile(
+    r'^(?:[A-Z]{2,5}\s?\d{3,4}|\d{1,2}\s*Handout\s*\w+.*|.*Property of\s*STI.*|.*student\.feedback@sti.*|'
+    r'Page\s*\d+\s*of\s*\d+|\d{1,3})$', re.I)
+BULLET = re.compile(
+    '^(?P<mark>[•▪■●◦➢➤✓✔❖◆\uf0b7\uf0a7\uf0d8\uf076\uf0fc\uf02d]|o(?=\\s+[A-Z“"(\'])|-(?=\\s)|\\*(?=\\s)|'
+    r'\d{1,2}[.)](?=\s)|[a-z][.)](?=\s)|[A-H][.)](?=\s)|[ivx]{2,4}[.)](?=\s))\s*(?P<text>.*)$')
+END = re.compile(r'[.?!:]["”\')\]]?$')
+
+
+def level_of(mark):
+    if mark in '•●➢➤❖◆\uf0b7\uf0d8\uf076-*':
+        return 1
+    if mark == 'o' or mark[0].isdigit():
+        return 2
+    if mark[0].isalpha():
+        return 2
+    return 3
+
+
+def tidy(text):
+    text = unicodedata.normalize('NFKC', text).replace('\ufffe', '-').replace('\x02', '-').replace('\u00ad', '')
+    text = re.sub(r'[ \t\u00a0]+', ' ', text)
+    return re.sub(r' ([,.;:)])(?=\s|$)', r'\1', text).strip()
+
+
+def lines_of(pages):
+    for number, page in enumerate(pages, 1):
+        for raw in page.replace('\r', '').split('\n'):
+            line = tidy(raw)
+            if not line or HEADER.match(line):
+                continue
+            if re.match(r'^(references?|bibliography)\s*:?$', line, re.I):
+                return
+            yield number, line
+
+
+def blocks_of(pages):
+    lines = list(lines_of(pages))
+    blocks = []
+    for i, (page, line) in enumerate(lines):
+        match = BULLET.match(line)
+        if match:
+            blocks.append(dict(t='b', l=level_of(match.group('mark')), x=match.group('text').strip(), p=page))
+            continue
+        prev = blocks[-1] if blocks else None
+        nxt = lines[i + 1][1] if i + 1 < len(lines) else ''
+        if prev and prev['t'] == 'b' and not prev['x']:  # bullet mark on its own line
+            prev['x'] = line
+            continue
+        prev_done = not prev or prev['t'] == 'h' or bool(END.search(prev['x'])) or prev.get('short')
+        heading = (len(line) <= 70 and len(line.split()) <= 10 and not END.search(line.rstrip(')'))
+                   and re.match(r'[A-Z0-9“"]', line) and not line.endswith((',', ';', '-', '–'))
+                   and not re.search(r'\b(and|or|of|the|a|an|to|for|with|in|is|are)$', line)
+                   and prev_done and (not nxt or BULLET.match(nxt) or re.match(r'[A-Z“"(]', nxt)))
+        if heading:
+            blocks.append(dict(t='h', l=0, x=line, p=page))
+            continue
+        starts_new = (not prev or prev['t'] == 'h'
+                      or (END.search(prev['x']) and prev.get('short') and re.match(r'[A-Z“"(]', line))
+                      or re.match(r'^[A-Z][\w/’\' -]{2,40}\s[–—]\s', line))
+        if starts_new:
+            blocks.append(dict(t='p', l=0, x=line, p=page))
+        else:
+            joiner = '' if prev['x'].endswith('-') and re.match(r'[a-z]', line) else ' '
+            prev['x'] = (prev['x'] + joiner + line).strip()
+        blocks[-1]['short'] = len(line) < 62
+    out = []
+    for block in blocks:
+        block.pop('short', None)
+        block['x'] = tidy(block['x'])
+        if block['x']:
+            out.append(block)
+    return out
+
+# ------------------------------------------------------------------ blocks -> questions
+
+GENERIC = re.compile(
+    r'^(examples?|for example|for instance|note|output|input|syntax|explanation|source|where|figure.*|table.*|step ?\d*|'
+    r'question|answer|purpose|goals?|features?|uses?|usage|benefits?|advantages?|disadvantages?|characteristics|'
+    r'definition|description|overview|introduction|summary|activities.*|key points?|result|code|format|references?|'
+    r'tip|important|remember|conclusion|objectives?|strengths?|weaknesses|limitations?|types?|process|solution|scenario|'
+    r'problem|situation|focus|role|function|importance|best for|used for|how it works|why it matters|real.?world.*)$', re.I)
+VAGUE = re.compile(
+    r'\b(this|these|that|those|it|its|they|their|there|he|she|we|you|each|some|many|most|one|ones|another|such|which|what|'
+    r'when|if|following|other|others|several|both|all|however|here|also|thus|therefore|example|instead|although|because)\b', re.I)
+VERBS = re.compile(r'\b(is|are|was|were|be|been|can|could|may|might|will|would|should|must|has|have|had|do|does|did)\b', re.I)
+SEPARATED = re.compile(r'^(?P<term>[^–—:]{2,70}?)\s*(?:–|—|:|\s-\s)\s*(?P<def>.+)$')
+STATED = re.compile(
+    r'^(?:(?:A|An|The)\s)?(?P<term>[A-Z0-9][\w/’\'&.+ -]{1,55}?(?:\s?\([^()]{2,40}\))?)\s'
+    r'(?P<def>(?:is|are|refers? to|pertains? to|involves|means|describes)\s.+)$')
+
+
+# openings of ordinary sentences that otherwise look like "Term is ..."
+NOT_A_TERM = re.compile(
+    r'^(why|once|solution|companies|enterprises in|business organizations|multiple vms|data center physical|computing essentially)\b|'
+    r'\b(primarily|simply|essentially)$', re.I)
+
+
+def sentences(text):
+    return [s for s in re.split(r'(?<=[.?!])\s+(?=[A-Z“"(])', text) if s]
+
+
+def definition_text(text):
+    parts = sentences(text)
+    if not parts:
+        return ''
+    out = parts[0]
+    for part in parts[1:]:
+        if len(out.split()) >= 18 or len((out + ' ' + part).split()) > 60:
+            break
+        out += ' ' + part
+    while out.rstrip().endswith(':'):  # a lead-in to a list is not part of the definition
+        kept = sentences(out)[:-1]
+        out = ' '.join(kept)
+    return out
+
+
+def good_term(term, words=7):
+    term = term.strip(' .,"“”')
+    return bool(term and re.match(r'[A-Z0-9“"(]', term) and len(term.split()) <= words and len(term) >= 2
+                and not GENERIC.match(term) and not VAGUE.search(term) and not VERBS.search(term)
+                and not re.search(r'[?!;=<>{}\[\]]|\.\s|^\d+$|\bet al\b|^(In|On|For|To|As|At|By|With|From|Using|Because|After|Before|During)\b', term))
+
+
+def parse_term(text):
+    """-> (term, definition) when the block itself states one."""
+    match = SEPARATED.match(text)
+    if match and good_term(match.group('term')):
+        definition = definition_text(match.group('def').strip())
+        if len(definition.split()) >= 5:
+            return match.group('term').strip(' .,"“”'), definition
+    match = STATED.match(text)
+    if match and good_term(match.group('term'), 6):
+        definition = definition_text(match.group('def').strip())
+        if len(definition.split()) >= 7 and not definition.rstrip().endswith((':', '?')):
+            return match.group('term').strip(), definition
+    return None
+
+
+def variants(term):
+    names = [term]
+    inside = re.search(r'\(([^()]+)\)', term)
+    if inside:
+        names += [inside.group(1), re.sub(r'\s*\([^()]+\)', '', term)]
+    for name in list(names):
+        if name.lower().endswith('ies'):
+            names.append(name[:-3] + 'y')
+        elif name.lower().endswith('s') and len(name) > 3:
+            names.append(name[:-1])
+        else:
+            names.append(name + 's')
+    return sorted({n.strip() for n in names if len(n.strip()) > 1}, key=len, reverse=True)
+
+
+def mask(text, term):
+    for name in variants(term):
+        text = re.sub(r'(?<![A-Za-z0-9])' + re.escape(name) + r'(?![A-Za-z0-9])', '_____', text, flags=re.I)
+    # "Virtual Private Cloud (VPC)" leaves "_____ (_____)"
+    return re.sub(r'_____(?:\s*\(\s*_____\s*\)|\s+_____)+', '_____', text)
+
+
+def norm(text):
+    return re.sub(r'[^a-z0-9]+', ' ', text.lower()).strip()
+
+
+def term_questions(blocks):
+    out, seen, heading = [], set(), 0
+    for i, block in enumerate(blocks):
+        if block['t'] == 'h':
+            heading = i
+            continue
+        parsed = parse_term(block['x'])
+        if not parsed:
+            continue
+        term, definition = parsed
+        term = re.sub(r'^(A|An|The)\s+(?=\S)', '', term)
+        term = re.sub(r'^[Tt]erm\s+(?=\S)', '', term)
+        term = re.sub(r'^(\w+) \1s$', r'\1', term)  # a heading run into its first sentence: "Backup Backups"
+        if NOT_A_TERM.search(term) or term.count('(') != term.count(')'):
+            continue
+        term = term[:1].upper() + term[1:]
+        key = norm(re.sub(r'\([^()]*\)', '', term))
+        if not key or key in seen:
+            continue
+        prompt = mask(definition, term)
+        if not prompt.startswith('_____') and re.match(r'(is|are|refers?|pertains?|involves|means|describes)\b', prompt):
+            prompt = '_____ ' + prompt
+        left = prompt.replace('_____', '').split()
+        if len(left) < 5:
+            continue
+        seen.add(key)
+        out.append(dict(k='term', a=term, q=prompt, s=block['x'], p=block['p'], g='%d.%d' % (heading, block['l'])))
+    return out
+
+
+def label_of(text):
+    parsed = parse_term(text)
+    if parsed:
+        return parsed[0]
+    match = SEPARATED.match(text)
+    if match and good_term(match.group('term')):
+        return match.group('term').strip(' .,')
+    text = text.strip(' .;,')
+    if text.endswith(':'):
+        text = text[:-1]
+    if re.match(r'(syntax|example|output|note)\b', text, re.I) or ':' in text:
+        return None
+    return text if 0 < len(text.split()) <= 10 and not text.endswith(('and', 'or', 'the', 'of')) else None
+
+
+def enum_questions(blocks):
+    out, seen = [], set()
+    i, n = 0, len(blocks)
+    while i < n:
+        lead = blocks[i]
+        if i + 1 >= n or blocks[i + 1]['t'] != 'b' or not (
+                lead['t'] != 'b' or blocks[i + 1]['l'] > lead['l'] or lead['x'].endswith(':')):
+            i += 1
+            continue
+        level = blocks[i + 1]['l']
+        items, j = [], i + 1
+        while j < n and blocks[j]['t'] == 'b' and blocks[j]['l'] >= level:
+            if blocks[j]['l'] == level:
+                items.append(blocks[j])
+            j += 1
+        i += 1
+        labels = [label_of(item['x']) for item in items]
+        if not (2 <= len(items) <= 12) or not all(labels) or len({norm(x) for x in labels}) != len(labels):
+            continue
+        if any(GENERIC.match(x) for x in labels):
+            continue
+        heading = next((b['x'] for b in reversed(blocks[:i]) if b['t'] == 'h'), '')
+        prompt = ''
+        if lead['t'] != 'h':
+            last = sentences(lead['x'])[-1]
+            if last.endswith(':') or re.search(r'following|types?|kinds?|categor|elements|components|stages|steps|phases|principles', last, re.I):
+                if not any(norm(x) in norm(last) for x in labels) and len(last.split()) >= 3:
+                    prompt = 'Enumerate: ' + last.rstrip(':') + '.' if not last.endswith('.') else 'Enumerate: ' + last
+        if not prompt:
+            title = lead['x'].rstrip(':') if lead['t'] == 'h' else heading.rstrip(':')
+            if lead['t'] == 'b':
+                name = label_of(lead['x'])
+                title = name or title
+            if not title or len(title.split()) > 9 or re.search(r'[.?!]\s', title) or GENERIC.match(title) or any(norm(x) == norm(title) for x in labels):
+                continue
+            prompt = 'Enumerate the %d items the handout lists under “%s”.' % (len(labels), title)
+        key = tuple(sorted(norm(x) for x in labels))
+        if key in seen:
+            continue
+        seen.add(key)
+        source = ' '.join([lead['x']] + ['• ' + item['x'] for item in items])
+        out.append(dict(k='enum', a=labels, q=prompt, s=source[:900], p=items[0]['p']))
+    return out
+
+# ------------------------------------------------------------------ hand corrections
+
+def squash(text):
+    return re.sub(r'[^a-z0-9]', '', unicodedata.normalize('NFKC', text).lower())
+
+
+def reviewed(hid, pages, auto):
+    """Apply tools/reviewed.py. A handout that is not listed there keeps its automatic questions."""
+    if hid not in LISTS:
+        return auto
+    texts = [squash(' '.join(line for _, line in lines_of([page]))) for page in pages]
+    whole = squash(' '.join(line for _, line in lines_of(pages)))
+
+    def check(text):
+        for piece in text.split('_____'):
+            if squash(piece) not in whole:
+                sys.exit('reviewed.py: not in handout %s: %r' % (hid, piece))
+
+    def page_of(needles):
+        scores = [sum(squash(n)[:40] in t for n in needles) for t in texts]
+        return scores.index(max(scores)) + 1
+
+    terms = [q for q in auto if q['k'] == 'term']
+    answers = {q['a'] for q in terms}
+    for name in DROP.get(hid, []) + list(FIX.get(hid, {})):
+        if name not in answers:
+            sys.exit('reviewed.py: no such answer in handout %s: %r' % (hid, name))
+    out = []
+    for q in terms:
+        if q['a'] in DROP.get(hid, []):
+            continue
+        change = FIX.get(hid, {}).get(q['a'])
+        if change:
+            q.update(change)
+            check(q['a'])
+            check(q['q'])
+            q['s'] = change.get('s') or q['q'].replace('_____', q['a'])
+        out.append(q)
+    for answer, prompt in ADD.get(hid, []):
+        check(answer)
+        check(prompt)
+        page = page_of([max(prompt.split('_____'), key=len)])
+        out.append(dict(k='term', a=answer, q=prompt, s=prompt.replace('_____', answer), p=page, g='add.%d' % page))
+    for module in WRITTEN:
+        for group, question, answer, evidence in module.QA.get(hid, []):
+            if answer not in getattr(module, 'IMAGE_CHECKED', ()):  # a few results exist only in the page image
+                check(answer)
+            check(evidence)
+            out.append(dict(k='term', w=1, a=answer, q=question, s=evidence, p=page_of([evidence]), g=group))
+    for module in WRITTEN:  # figure text, read on the page image; marked so the app can say so
+        for group, question, answer, seen, page in getattr(module, 'IMAGE_QA', {}).get(hid, []):
+            out.append(dict(k='term', w=1, img=1, a=answer, q=question, s=seen, p=page, g=group))
+        for prompt, items, seen, page in getattr(module, 'IMAGE_LISTS', {}).get(hid, []):
+            out.append(dict(k='enum', img=1, a=items, q=prompt, s=seen, p=page))
+    for prompt, items in LISTS[hid] + [x for m in WRITTEN for x in m.LISTS.get(hid, [])]:
+        for item in items:
+            check(item)
+        out.append(dict(k='enum', a=items, q=prompt, s=' '.join('• ' + item for item in items), p=page_of(items)))
+    return out
+
+# ------------------------------------------------------------------ titles, copy, write
+
+def title_of(item, blocks):
+    name = re.sub(r'\.pdf$', '', item['name'], flags=re.I)
+    name = re.sub(r'\s*\(\d+\)$', '', name)
+    if re.search(r'_Handout_', name) or name.startswith('(Finals'):
+        first = next((b['x'] for b in blocks if b['t'] in 'hp' and 4 < len(b['x']) < 80), '')
+        name = (first.title().replace('Aws ', 'AWS ') if first.isupper() else first) or name
+    name = re.sub(r'^(Prelim_)?H\d+[_ ]|^\d{1,2}\s+|^0\d(?=IT)', '', name).replace('\\', '')
+    return re.sub(r'\s+', ' ', name.replace('_', ' ')).strip()
+
+
+def number_of(name):
+    match = re.search(r'(?:^|_H|Handout_)(\d{1,2})', name)
+    return int(match.group(1)) if match else 99
+
+
+def course_code(item):
+    match = re.search(r'\b([A-Z]{2}\d{4})\b', item['pages'][0])
+    return match.group(1) if match else None
+
+
+def drop_misfiled(items, skipped):
+    """A handout carrying another course's code was put in the wrong subject folder."""
+    codes = {}
+    for item in items:
+        codes.setdefault(classify(item['source'], item['rel'])[:4], []).append(course_code(item))
+    own = {key: max(set(found), key=found.count) for key, found in codes.items()}
+    kept = []
+    for item in items:
+        code, expected = course_code(item), own[classify(item['source'], item['rel'])[:4]]
+        if code and expected and code != expected:
+            skipped.append((item['rel'], 'misfiled: course %s in a %s folder' % (code, expected)))
+        else:
+            kept.append(item)
+    return kept
+
+
+def main(sources):
+    items, skipped = gather(sources)
+    items = drop_misfiled(items, skipped)
+    final = os.path.join(ROOT, 'handouts')
+    target = final + '.new'  # swapped in only after every check has passed
+    shutil.rmtree(target, ignore_errors=True)
+    handouts, used = [], set()
+    for item in items:
+        program, year, sem, subject, term = classify(item['source'], item['rel'])
+        blocks = blocks_of(item['pages'])
+        name = item['name'] if item['name'].lower().endswith('.pdf') else item['name'] + '.pdf'
+        name = name.replace('\\', '').replace(':', '-').replace('?', '').replace('#', '')
+        rel = '/'.join([program, year, sem, subject, term, name])
+        if rel in used:
+            rel = rel[:-4] + ' ' + item['id'] + '.pdf'
+        used.add(rel)
+        dest = os.path.join(target, rel)
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        shutil.copyfile(item['path'], dest)
+        questions = reviewed(item['id'], item['pages'], term_questions(blocks) + enum_questions(blocks))
+        for q in questions:  # from the content, so saved progress never moves to another question
+            q['id'] = '%s-%s' % (item['id'], hashlib.sha1(json.dumps([q['k'], q['a'], q['q']]).encode()).hexdigest()[:8])
+        handouts.append(dict(id=item['id'], program=program, year=year, sem=sem, subject=subject, term=term,
+                             title=TITLES.get(item['id']) or title_of(item, blocks), n=number_of(item['name']), file='handouts/' + rel,
+                             blocks=blocks, questions=questions))
+    order = TERMS + [NO_TERM]
+    handouts.sort(key=lambda h: (h['program'], h['year'] == 'Other Subjects', -ord(h['year'][0]), h['sem'], h['subject'],
+                                 order.index(h['term']), h['n'], h['title']))
+    shutil.rmtree(final, ignore_errors=True)
+    os.rename(target, final)
+    os.makedirs(os.path.join(ROOT, 'data'), exist_ok=True)
+    with open(os.path.join(ROOT, 'data', 'data.js'), 'w', encoding='utf-8') as fh:
+        fh.write('window.SV_DATA = ')
+        json.dump(handouts, fh, ensure_ascii=False, separators=(',', ':'))
+        fh.write(';\n')
+    total = sum(len(h['questions']) for h in handouts)
+    print('%d handouts, %d questions' % (len(handouts), total))
+    for rel, why in skipped:
+        print('skipped:', rel, '-', why)
+    for h in handouts:
+        if len(h['questions']) < 3:
+            print('few questions (%d): %s' % (len(h['questions']), h['file']))
+
+
+if __name__ == '__main__':
+    main(sys.argv[1:] or DEFAULT_SOURCES)
