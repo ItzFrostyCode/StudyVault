@@ -23,3 +23,25 @@ textarea.sv-input { min-height: 150px; resize: vertical; }
 .page-review .sv-card-terms { display: flex; margin: 10px 0 12px; }
 .page-review .sv-card-terms button { min-height: 36px; padding: 0 14px; border: 1px solid var(--border-primary); border-radius: var(--radius-sm); background: transparent; color: inherit; font-weight: 600; cursor: pointer; }
 .page-review .sv-card-terms button[aria-pressed="true"] { background: var(--btn-primary); border-color: var(--btn-primary); color: var(--text-on-primary); }
+
+/* Reader: tables rebuilt from the PDF; a table too wide for the screen scrolls inside its box, never the page */
+.sv-table-wrap { overflow-x: auto; margin: 6px 0 16px; border: 1px solid var(--border-secondary); border-radius: 8px; -webkit-overflow-scrolling: touch; }
+.sv-table-wrap:focus-visible { outline: 2px solid var(--accent-blue); outline-offset: 2px; }
+.sv-table { width: 100%; border-collapse: collapse; font-size: 0.9rem; line-height: 1.45; }
+.sv-table th, .sv-table td { padding: 8px 12px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--border-secondary); overflow-wrap: normal; word-break: normal; hyphens: manual; }
+.sv-table th { font-weight: 600; color: var(--text-primary); background: var(--surface-secondary); white-space: nowrap; }
+.sv-table td { color: var(--text-table); }
+.sv-table tbody tr:last-child td { border-bottom: 0; }
+.sv-table tbody tr:nth-child(even) td { background: color-mix(in srgb, var(--surface-secondary) 45%, transparent); }
+@media (max-width: 479px) { .sv-table th, .sv-table td { padding: 7px 9px; } }
+/* phones: long multi-column tables become one card per row, each value under its column name */
+@media (max-width: 599px) {
+  .sv-table.cards thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .sv-table.cards, .sv-table.cards tbody, .sv-table.cards tr, .sv-table.cards td { display: block; width: 100%; }
+  .sv-table.cards tr { border-bottom: 1px solid var(--border-secondary); padding: 4px 0; }
+  .sv-table.cards tbody tr:last-child { border-bottom: 0; }
+  .sv-table.cards tbody tr:nth-child(even) td { background: transparent; }
+  .sv-table.cards td { border: 0; padding: 4px 12px; }
+  .sv-table.cards td::before { content: attr(data-label); display: block; font-size: 0.75rem; font-weight: 600; color: var(--c-text-3); }
+  .sv-table.cards td:first-child { font-weight: 600; color: var(--text-primary); padding-top: 8px; }
+}

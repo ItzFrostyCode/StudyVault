@@ -8,10 +8,13 @@ Questions are cut from the handout's own sentences. Nothing is added from outsid
                 when the same handout has 3 other terms to use as wrong choices)
   enumeration - a lead-in or heading followed by a list
 
-Run:  python3 -m pip install pypdfium2   then   python3 tools/build.py [source folder ...]
+Tables with ruled lines are rebuilt as tables for the reader (questions still come from the plain text).
+
+Run:  python3 -m pip install pypdfium2 pdfplumber   then   python3 tools/build.py [source folder ...]
 """
 import hashlib, json, os, re, shutil, sys, unicodedata
 
+import pdfplumber
 import pypdfium2 as pdfium
 
 import questions_cgp
@@ -25,7 +28,7 @@ WRITTEN = [questions_cgp, questions_gd, questions_itsm, questions_ias, questions
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HOME = os.path.expanduser('~')
-DEFAULT_SOURCES = [os.path.join(HOME, 'Documents/Projects/Websites/4th Year/1st Semester')]
+DEFAULT_SOURCES = [os.path.join(HOME, 'Documents/Handouts/Information Technology/4th Year/1st Semester')]
 EXCLUDED_SUBJECT = re.compile(r'euthenics', re.I)  # its files are dropped, including copies filed elsewhere
 
 NOT_HANDOUT = re.compile(
@@ -104,8 +107,82 @@ def gather(sources):
             skipped.append((item['rel'], 'not a school handout'))
             continue
         item['pages'] = pages
+        item['tables'] = tables_of(item['path'], doc)
         out.append(item)
     return out, skipped
+
+# ------------------------------------------------------------------ tables
+
+def cell_text(cell):
+    out = ''
+    for part in (cell or '').split('\n'):
+        part = part.strip()
+        if not part:
+            continue
+        out = out[:-1] + part if out.endswith('-') and re.match(r'[a-z]', part) else (out + ' ' + part).strip()
+    return tidy(out)
+
+
+def table_rows(raw):
+    """Cells merged across columns come back as empty cells: drop them when every row then has the same width."""
+    rows = [[cell_text(c) for c in r] for r in raw]
+    rows = [r for r in rows if any(r)]
+    filled = [[c for c in r if c] for r in rows]
+    if filled and len({len(r) for r in filled}) == 1:
+        rows = filled
+    else:
+        keep = [i for i in range(max(map(len, rows), default=0)) if any(i < len(r) and r[i] for r in rows)]
+        rows = [[r[i] if i < len(r) else '' for i in keep] for r in rows]
+    # one list printed in two halves side by side (header "A | B | A | B"): put the halves one after the other
+    n = len(rows[0]) // 2 if rows else 0
+    if n and len(rows[0]) == 2 * n and rows[0][:n] == rows[0][n:]:
+        rows = [rows[0][:n]] + [r[:n] for r in rows[1:]] + [r[n:] for r in rows[1:] if any(r[n:])]
+    return rows
+
+
+def tables_of(path, doc):
+    """{page number: [(text lines inside the table, rows, first line below it)]} for every ruled table of 2+ rows and 2+ columns."""
+    found = {}
+    with pdfplumber.open(path) as pdf:
+        for number, page in enumerate(pdf.pages, 1):
+            text_lines = None
+            for table in page.find_tables():
+                rows = table_rows(table.extract())
+                if len(rows) < 2 or len(rows[0]) < 2:
+                    continue
+                x0, top, x1, bottom = table.bbox
+                height = float(page.height)
+                text = doc[number - 1].get_textpage().get_text_bounded(left=x0 - 1, bottom=height - bottom - 1, right=x1 + 1, top=height - top + 1)
+                lines = [tidy(l) for l in text.replace('\r', '').split('\n')]
+                if text_lines is None:
+                    text_lines = sorted(page.extract_text_lines(), key=lambda l: l['top'])
+                below = [tidy(l['text']) for l in text_lines if l['top'] >= bottom - 1 and l['x0'] < x1 and l['x1'] > x0]  # same column
+                after = next((l for l in below if l and not HEADER.match(l)), '')
+                found.setdefault(number, []).append(([l for l in lines if l and not HEADER.match(l)], rows, after))
+    return found
+
+
+def place_tables(page_lines, tables):
+    """Take out the run of lines that came out of each table, and put the table where it sits on the page:
+    before the first line below it (the PDF's text order sometimes puts a table elsewhere)."""
+    def same(a, b):
+        a, b = re.sub(r'\s+', '', a), re.sub(r'\s+', '', b)
+        return bool(a and b) and (a.startswith(b[:30]) or b.startswith(a[:30]))
+    for lines, rows, after in tables:
+        want, n, best = set(lines), len(lines), None
+        for start in range(len(page_lines)):
+            end = start
+            while end < len(page_lines) and isinstance(page_lines[end], str) and page_lines[end] in want:
+                end += 1
+            if end - start and (best is None or end - start > best[1] - best[0]):
+                best = (start, end)
+        if not best or best[1] - best[0] < max(2, 0.6 * n):
+            print('table not placed (kept as text):', rows[0])
+            continue
+        del page_lines[best[0]:best[1]]
+        at = next((i for i, l in enumerate(page_lines) if after and isinstance(l, str) and same(l, after)), best[0])
+        page_lines.insert(at, dict(rows=rows))
+    return page_lines
 
 # ------------------------------------------------------------------ text -> blocks
 
@@ -134,27 +211,31 @@ def tidy(text):
     return re.sub(r' ([,.;:)])(?=\s|$)', r'\1', text).strip()
 
 
-def lines_of(pages):
+def lines_of(pages, tables=None):
     for number, page in enumerate(pages, 1):
-        for raw in page.replace('\r', '').split('\n'):
-            line = tidy(raw)
-            if not line or HEADER.match(line):
-                continue
-            if re.match(r'^(references?|bibliography)\s*:?$', line, re.I):
+        lines = [l for l in (tidy(raw) for raw in page.replace('\r', '').split('\n')) if l and not HEADER.match(l)]
+        if tables and number in tables:
+            lines = place_tables(lines, tables[number])
+        for line in lines:
+            if isinstance(line, str) and re.match(r'^(references?|bibliography)\s*:?$', line, re.I):
                 return
             yield number, line
 
 
-def blocks_of(pages):
-    lines = list(lines_of(pages))
+def blocks_of(pages, tables=None):
+    """Without tables: the blocks questions are cut from. With tables: what the reader shows."""
+    lines = list(lines_of(pages, tables))
     blocks = []
     for i, (page, line) in enumerate(lines):
+        if isinstance(line, dict):
+            blocks.append(dict(t='t', l=0, r=line['rows'], p=page))
+            continue
         match = BULLET.match(line)
         if match:
             blocks.append(dict(t='b', l=level_of(match.group('mark')), x=match.group('text').strip(), p=page))
             continue
-        prev = blocks[-1] if blocks else None
-        nxt = lines[i + 1][1] if i + 1 < len(lines) else ''
+        prev = blocks[-1] if blocks and blocks[-1]['t'] != 't' else None
+        nxt = lines[i + 1][1] if i + 1 < len(lines) and isinstance(lines[i + 1][1], str) else ''
         if prev and prev['t'] == 'b' and not prev['x']:  # bullet mark on its own line
             prev['x'] = line
             continue
@@ -178,6 +259,9 @@ def blocks_of(pages):
     out = []
     for block in blocks:
         block.pop('short', None)
+        if block['t'] == 't':
+            out.append(block)
+            continue
         block['x'] = tidy(block['x'])
         if block['x']:
             out.append(block)
@@ -462,8 +546,13 @@ def drop_misfiled(items, skipped):
 
 
 def main(sources):
+    missing = [s for s in sources if not os.path.isdir(s)]
+    if missing:
+        sys.exit('handout folder not found: %s\nPass the folder that holds your handouts: python3 tools/build.py "<folder>"' % ', '.join(missing))
     items, skipped = gather(sources)
     items = drop_misfiled(items, skipped)
+    if not items:
+        sys.exit('no handouts found in %s; nothing was changed' % ', '.join(sources))
     final = os.path.join(ROOT, 'handouts')
     target = final + '.new'  # swapped in only after every check has passed
     shutil.rmtree(target, ignore_errors=True)
@@ -485,7 +574,7 @@ def main(sources):
             q['id'] = '%s-%s' % (item['id'], hashlib.sha1(json.dumps([q['k'], q['a'], q['q']]).encode()).hexdigest()[:8])
         handouts.append(dict(id=item['id'], program=program, year=year, sem=sem, subject=subject, term=term,
                              title=TITLES.get(item['id']) or title_of(item, blocks), n=number_of(item['name']), file='handouts/' + rel,
-                             blocks=blocks, questions=questions))
+                             blocks=blocks_of(item['pages'], item['tables']), questions=questions))
     order = TERMS + [NO_TERM]
     handouts.sort(key=lambda h: (h['program'], h['year'] == 'Other Subjects', -ord(h['year'][0]), h['sem'], h['subject'],
                                  order.index(h['term']), h['n'], h['title']))
