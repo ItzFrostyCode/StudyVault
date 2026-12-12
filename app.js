@@ -636,7 +636,12 @@
   function onSettings() { return /^#\/settings/.test(location.hash); }
   window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); installPrompt = e; if (onSettings()) settingsView(); });
   window.addEventListener('appinstalled', function () { installPrompt = null; if (onSettings()) settingsView(); });
-  if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
+  // Local dev servers (Live Server etc.) get no service worker, so edits always show up;
+  // any worker left over from an earlier local session is removed.
+  var localDev = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
+  if ('serviceWorker' in navigator && localDev) {
+    navigator.serviceWorker.getRegistrations().then(function (regs) { regs.forEach(function (r) { r.unregister(); }); }).catch(function () {});
+  } else if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
     window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () {}); });
   }
 
