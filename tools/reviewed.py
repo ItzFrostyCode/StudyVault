@@ -23,6 +23,17 @@ PICTURE_TABLES = {
          'Revenue in billions (US$), as labelled on the chart. The chart labels Germany\u2019s IT Outsourcing 45, '
          'but the handout text says $25 billion, which matches Germany\u2019s $61 billion total.'),
     ],
+    '31d4655710': [  # Compute Cloud Services, page 6: "Comparisons Between a BMS, ECS, and Physical Server"
+        ('A lack of flexibility is the main problem with physical servers',
+         [['Item', 'BMS', 'ECS', 'Physical Server'],
+          ['Physical resources', 'Exclusive', 'Shared', 'Exclusive'],
+          ['Application scenarios', 'Mission-critical applications or services that require high performance',
+           'General-purpose and specific services', 'Traditional services'],
+          ['Provisioning', 'Flexible', 'Flexible', 'Inflexible'],
+          ['Advanced features', 'Automatic provisioning, automatic O&M, VPC interconnection, and interconnection with shared storage',
+           'Automatic provisioning, automatic O&M, VPC interconnection, and interconnection with shared storage', 'Traditional features']],
+         ''),
+    ],
 }
 
 # Titles as printed on the handout where the file name differs.

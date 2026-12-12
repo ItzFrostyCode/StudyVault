@@ -24,6 +24,7 @@ import questions_ias
 import questions_nt2
 from reviewed import ADD, DROP, FIX, LISTS, PICTURE_TABLES, TITLES
 from acronyms import GLOSSARY, ONLY
+from figures import FIGURES
 
 WRITTEN = [questions_cgp, questions_gd, questions_itsm, questions_ias, questions_nt2]  # questions written by hand, sentence by sentence
 
@@ -621,14 +622,35 @@ def acronyms_of(hid, subject, blocks, questions):
 
 
 def reader_blocks(item):
-    """What Read handout shows: the text with ruled tables rebuilt, plus the tables typed in from pictures."""
+    """What Read handout shows: the text with ruled tables rebuilt, the tables typed in from pictures,
+    and what each figure shows, in words (tools/figures.py)."""
     view = blocks_of(item['pages'], item['tables'])
     for caption, rows, note in PICTURE_TABLES.get(item['id'], []):
         at = next((i for i, b in enumerate(view) if b['t'] != 't' and b['x'].startswith(caption)), None)
         if at is None:
             sys.exit('PICTURE_TABLES: caption not found in %s: %s' % (item['rel'], caption))
         view.insert(at, dict(t='t', l=0, r=rows, n=note, p=view[at]['p']))
+    for row in FIGURES.get(item['id'], []):
+        page, caption, text = row[:3]
+        key = squash(row[3] if len(row) > 3 else caption)
+        found = [i for i, b in enumerate(view) if b['t'] not in ('t', 'f') and key in squash(b['x'])]
+        at = next((i for i in found if view[i]['p'] == page), found[0] if found else None)
+        if at is None:
+            sys.exit('figures.py: no block to place it after in %s: %s' % (item['rel'], row[3] if len(row) > 3 else caption))
+        at += 1
+        while at < len(view) and view[at]['t'] == 'f':  # after the figures already placed there
+            at += 1
+        view.insert(at, dict(t='f', c=caption, x=text, p=page))
     return view
+
+
+def check_figures(hid, rel, questions, blocks):
+    """Every figure question must be answerable from what Read handout shows: its answer (each item of a
+    list) has to be in a figure description or in the handout's text."""
+    figs = squash(' '.join(b['x'] for b in blocks if b['t'] == 'f'))
+    text = squash(' '.join(b['x'] if b['t'] != 't' else ' '.join(c for r in b['r'] for c in r) for b in blocks))
+    return ['%s: %r (%s)' % (rel.split('/')[-1], a, q['q'][:70]) for q in questions if q.get('img')
+            for a in ([q['a']] if isinstance(q['a'], str) else q['a']) if squash(a) not in figs and squash(a) not in text]
 
 
 def main(sources):
@@ -642,7 +664,7 @@ def main(sources):
     final = os.path.join(ROOT, 'handouts')
     target = final + '.new'  # swapped in only after every check has passed
     shutil.rmtree(target, ignore_errors=True)
-    handouts, used = [], set()
+    handouts, used, unreadable = [], set(), []
     for item in items:
         program, year, sem, subject, term = classify(item['source'], item['rel'])
         blocks = blocks_of(item['pages'])
@@ -663,9 +685,15 @@ def main(sources):
                              title=TITLES.get(item['id']) or title_of(item, blocks), n=number_of(item['name']), file='handouts/' + rel,
                              blocks=reader_blocks(item), questions=questions))
         handouts[-1]['acr'] = acronyms_of(item['id'], subject, handouts[-1]['blocks'], questions)
+        unreadable += check_figures(item['id'], item['rel'], questions, handouts[-1]['blocks'])
     lost = set(PICTURE_TABLES) - {h['id'] for h in handouts}
     if lost:
         sys.exit('PICTURE_TABLES: no handout with id %s' % ', '.join(sorted(lost)))
+    if unreadable:
+        sys.exit('figures.py: these figure answers are not in any figure description:\n  ' + '\n  '.join(unreadable))
+    lost = set(FIGURES) - {h['id'] for h in handouts}
+    if lost:
+        sys.exit('figures.py: no handout with id %s' % ', '.join(sorted(lost)))
     lost = set(ONLY) - {h['id'] for h in handouts}
     if lost:
         sys.exit('acronyms.py ONLY: no handout with id %s' % ', '.join(sorted(lost)))

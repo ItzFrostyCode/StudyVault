@@ -305,12 +305,28 @@
       rows.slice(1).map(function (r) { return '<tr>' + r.map(function (c, i) { return '<td data-label="' + esc(rows[0][i] || '') + '">' + acr(c, h) + '</td>'; }).join('') + '</tr>'; }).join('') +
       '</tbody></table></div>' + (note ? '<p class="muted small sv-table-note"' + (page ? ' data-page="' + page + '"' : '') + '>' + esc(note) + '</p>' : '');
   }
+  function figureHtml(b, h) {
+    return '<figure class="sv-fig" data-page="' + b.p + '"><figcaption><span class="sv-fig-tag">Figure, in words</span>' + acr(b.c, h) + '</figcaption><p>' + acr(b.x, h) + '</p></figure>';
+  }
+  // For a question read off a figure: what that figure shows, so the answer can be checked without the PDF.
+  function figureNoteHtml(q) {
+    if (!q.img) return '';
+    var figs = q.h.blocks.filter(function (b) { return b.t === 'f' && b.p === q.p; });
+    var ans = [].concat(q.a).map(squashText);
+    var hit = figs.filter(function (b) { var t = squashText(b.x); return ans.every(function (a) { return t.indexOf(a) !== -1; }); });
+    figs = hit.length ? hit : figs;
+    if (!figs.length) return '';
+    return '<div class="sv-fig-note"><p class="sv-fig-note-head">What the figure shows</p>' + figs.map(function (b) {
+      return '<p><strong>' + acr(b.c, q.h) + '.</strong> ' + acr(b.x, q.h) + '</p>';
+    }).join('') + '</div>';
+  }
   function blocksHtml(x) {
     return x.blocks.map(function (b) {
       if (b.t === 't') return tableHtml(b.r, b.n, b.p, x);
+      if (b.t === 'f') return figureHtml(b, x);
       var pa = b.p ? ' data-page="' + b.p + '"' : '';
       return b.t === 'h' ? '<h3' + pa + '>' + acr(b.x, x) + '</h3>' : '<p' + pa + (b.t === 'b' ? ' class="l' + b.l + '"' : '') + '>' + acr(b.x, x) + '</p>';
-    }).join('') + '<p class="muted small">Text extracted from the handout, with tables rebuilt from it.</p>';
+    }).join('') + '<p class="muted small">Text extracted from the handout, with tables rebuilt from it and each figure described in words.</p>';
   }
   function reader(id, qid) {
     var x = BY_ID[id];
@@ -539,7 +555,7 @@
       }).join('') + '</ul></div>';
   }
   function explain(item, q, backLabel) {
-    var h = '<div class="explain-body"><p><strong>From the handout, page ' + q.p + (q.img ? ' (figure)' : '') + ':</strong></p><p class="sv-source">' + acr(q.s.replace(/ • /g, '\n• '), q.h) + '</p>';
+    var h = '<div class="explain-body"><p><strong>From the handout, page ' + q.p + (q.img ? ' (figure)' : '') + ':</strong></p><p class="sv-source">' + acr(q.s.replace(/ • /g, '\n• '), q.h) + '</p>' + figureNoteHtml(q);
     if (q.k === 'term') {
       var others = item.choices ? item.choices.filter(function (id) { return id !== q.id; }).map(function (id) { return Q[id]; }) : q.h.questions.filter(function (o) { return o.k === 'term' && o.id !== q.id && o.g === q.g; });
       var near = others.filter(function (o) { return o.g === q.g; })[0] || others[0];
@@ -577,7 +593,7 @@
         h += '<div class="feedback ' + (ans.ok ? 'ok' : 'bad') + '" role="status"><div class="feedback-head">' + (ans.ok ? '✓ Correct' : '✕ Incorrect') + '</div>';
         if (item.type === 'mc' && !ans.ok) {
           h += wrongChoicesHtml(item.choices, q.id, ans.v, q.h.id) +
-            '<div class="muted small sv-feedback-meta"><span>' + esc(q.h.title + ' · ' + where(q.h)) + ' · Page ' + q.p + (q.img ? ' (figure)' : '') + '</span>' + handoutBtnHtml(q.h.id, q.p, q.id, '', 'Read handout', 'Back to exam') + '</div>';
+            figureNoteHtml(q) + '<div class="muted small sv-feedback-meta"><span>' + esc(q.h.title + ' · ' + where(q.h)) + ' · Page ' + q.p + (q.img ? ' (figure)' : '') + '</span>' + handoutBtnHtml(q.h.id, q.p, q.id, '', 'Read handout', 'Back to exam') + '</div>';
         } else {
           if (item.type === 'ident') h += '<p>Answer: <strong>' + acr(q.a, q.h) + '</strong></p>';
           if (item.type === 'enum') {
@@ -680,13 +696,13 @@
         h += '<article class="panel sv-result-card">' + meta + '<p class="question-text">' + acr(q.q, q.h, avoidOf(q)) + '</p>' +
           mcChoicesHtml(x.choices, q.id, x.done ? x.v : null, true, false) +
           wrongChoicesHtml(x.choices, q.id, x.done ? x.v : null, q.h.id) +
-          '<div class="muted small sv-feedback-meta"><span>' + esc(q.h.title + ' · ' + where(q.h)) + ' · Page ' + q.p + (q.img ? ' (figure)' : '') + '</span>' + handoutBtnHtml(q.h.id, q.p, q.id, '', 'Read handout', 'Back to result') + '</div></article>';
+          figureNoteHtml(q) + '<div class="muted small sv-feedback-meta"><span>' + esc(q.h.title + ' · ' + where(q.h)) + ' · Page ' + q.p + (q.img ? ' (figure)' : '') + '</span>' + handoutBtnHtml(q.h.id, q.p, q.id, '', 'Read handout', 'Back to result') + '</div></article>';
       } else if (x.type === 'mc') {
         var pickedQ = x.done && Q[x.v];
         h += '<article class="panel sv-result-card">' + meta + '<p class="question-text">' + acr(q.q, q.h, avoidOf(q)) + '</p>' +
           '<div class="choice correct"><span class="choice-letter">✓</span><span class="choice-text">' + acr(listText(q), q.h) + '</span><span class="visually-hidden"> (correct answer)</span></div>' +
           (pickedQ ? '<ul class="sv-wrong-list" role="list"><li class="sv-wrong-item is-picked"><div class="sv-wrong-head"><span class="sv-wrong-letter">✕</span><span class="sv-wrong-term">' + acr(listText(pickedQ), pickedQ.h) + '</span><span class="choice-tag bad">Your answer</span></div><p class="sv-wrong-q">' + acr(pickedQ.q, pickedQ.h, avoidOf(pickedQ)) + '</p></li></ul>' : '') +
-          '<div class="muted small sv-feedback-meta"><span>' + esc(q.h.title + ' · ' + where(q.h)) + ' · Page ' + q.p + (q.img ? ' (figure)' : '') + '</span>' + handoutBtnHtml(q.h.id, q.p, q.id, '', 'Read handout', 'Back to result') + '</div></article>';
+          figureNoteHtml(q) + '<div class="muted small sv-feedback-meta"><span>' + esc(q.h.title + ' · ' + where(q.h)) + ' · Page ' + q.p + (q.img ? ' (figure)' : '') + '</span>' + handoutBtnHtml(q.h.id, q.p, q.id, '', 'Read handout', 'Back to result') + '</div></article>';
       } else {
         var yours = !x.done ? 'Not answered' : x.v;
         h += '<article class="panel sv-result-card">' + meta + '<p class="question-text">' + acr(q.q, q.h, avoidOf(q)) + '</p><p>Answer: <strong>' + acr([].concat(q.a).join(', '), q.h) + '</strong></p><p class="muted">Yours: ' + esc(yours) + '</p><details class="explain"><summary>Explanation</summary>' + explain({}, q, 'Back to result') + '</details></article>';
