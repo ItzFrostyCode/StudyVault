@@ -37,6 +37,13 @@ NOT_HANDOUT = re.compile(
 STI = re.compile(r'Property of\s*STI|student\.feedback@sti', re.I)
 MAX_PAGES = 60  # longer files are whole books, not handouts
 TERMS = ['Prelim', 'Midterm', 'Prefinal', 'Final']
+# Courses in exam order; a subject not listed here goes after these, alphabetically.
+SUBJECT_ORDER = ['Information Assurance and Security', 'IT Service Management', 'Network Technology',
+                 'Computer Graphics Programming', 'Game Development']
+
+
+def subject_rank(subject):
+    return next((i for i, s in enumerate(SUBJECT_ORDER) if subject.startswith(s)), len(SUBJECT_ORDER))
 NO_TERM = 'No term folder'
 
 # ------------------------------------------------------------------ gather
@@ -590,8 +597,8 @@ def main(sources):
     if lost:
         sys.exit('PICTURE_TABLES: no handout with id %s' % ', '.join(sorted(lost)))
     order = TERMS + [NO_TERM]
-    handouts.sort(key=lambda h: (h['program'], h['year'] == 'Other Subjects', -ord(h['year'][0]), h['sem'], h['subject'],
-                                 order.index(h['term']), h['n'], h['title']))
+    handouts.sort(key=lambda h: (h['program'], h['year'] == 'Other Subjects', -ord(h['year'][0]), h['sem'], subject_rank(h['subject']),
+                                 h['subject'], order.index(h['term']), h['n'], h['title']))
     shutil.rmtree(final, ignore_errors=True)
     os.rename(target, final)
     os.makedirs(os.path.join(ROOT, 'data'), exist_ok=True)
