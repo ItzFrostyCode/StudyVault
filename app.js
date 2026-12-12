@@ -179,7 +179,7 @@
   }
 
   // ------------------------------------------------------------ review: every question of the selection on one page
-  var reviewState = { term: '', hide: false };
+  var reviewState = { term: '', hide: false, search: '' };
   var ICON_BACK = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   var ICON_FILTER = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
   var ICON_THEME = '<svg class="i-sun" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><svg class="i-moon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M20 14.5A8 8 0 019.5 4 8 8 0 1020 14.5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>';
@@ -198,7 +198,7 @@
       var progress = load('progress', {}), questions = poolOf(list), n = 0;
       var h = '<div class="page page-review"><div class="rv-bar" id="rvBar"><div class="rv-row">' +
         '<button type="button" class="rv-icon" id="rvBack" aria-label="Back">' + ICON_BACK + '</button>' +
-        '<input type="search" id="rvSearch" class="rv-search" placeholder="Search" aria-label="Search this review" autocomplete="off">' +
+        '<input type="search" id="rvSearch" class="rv-search" placeholder="Search" aria-label="Search this review" autocomplete="off" value="' + esc(reviewState.search || '') + '">' +
         '<button type="button" class="rv-icon" data-theme-toggle aria-label="Switch between light and dark mode">' + ICON_THEME + '</button>' +
         '<button type="button" class="rv-icon" id="rvFilter" aria-expanded="false" aria-label="Handouts and display options">' + ICON_FILTER + '</button></div>' +
         '<div class="rv-sheet" id="rvPanel" hidden><label class="switch"><input type="checkbox" id="rvHide"' + (reviewState.hide ? ' checked' : '') + '> <span>Hide answers</span></label>' +
@@ -233,8 +233,8 @@
       byId('rvBack').onclick = function () { go('#/'); };
       byId('rvFilter').onclick = function () { panel(!panelOpen); };
       byId('rvHide').onchange = function () { reviewState.hide = this.checked; shown = {}; var y = window.scrollY; draw(); window.scrollTo(0, y); panel(true); };
-      byId('rvSearch').oninput = function () {
-        var term = this.value.trim().toLowerCase(), any = false;
+      function applySearch(val) {
+        var term = val.trim().toLowerCase(), any = false;
         each('.sv-group', function (g) {
           var hit = false;
           Array.prototype.forEach.call(g.querySelectorAll('.rv-q'), function (li) {
@@ -244,7 +244,9 @@
           g.hidden = !hit; any = any || hit;
         });
         byId('rvNone').hidden = any;
-      };
+      }
+      byId('rvSearch').oninput = function () { reviewState.search = this.value; applySearch(this.value); };
+      if (reviewState.search) applySearch(reviewState.search);
       each('[data-tab]', function (b) { b.onclick = function () { reviewState.term = b.getAttribute('data-tab'); panelOpen = false; draw(); window.scrollTo(0, 0); }; });
       each('[data-jump]', function (b) { b.onclick = function () { panel(false); byId('g-' + b.getAttribute('data-jump')).scrollIntoView(); }; });
       each('[data-exam]', function (b) { b.onclick = function () { pick(list); go('#/quiz/setup'); }; });
@@ -276,12 +278,71 @@
       return b.t === 'h' ? '<h3' + pa + '>' + esc(b.x) + '</h3>' : '<p' + pa + (b.t === 'b' ? ' class="l' + b.l + '"' : '') + '>' + esc(b.x) + '</p>';
     }).join('') + '<p class="muted small">Text extracted from the handout, with tables rebuilt from it.</p>';
   }
-  function reader(id) {
+  function reader(id, qid) {
     var x = BY_ID[id];
     if (!x) return go('#/handouts');
-    root.innerHTML = '<div class="page page-review"><header class="rv-head"><div class="btn-row"><button type="button" class="btn btn-ghost btn-sm" id="readBack">‹ Back</button></div>' +
-      '<h1 class="rv-cat">' + esc(x.title) + '</h1><p class="rv-sub">' + esc(groupName(x) + ' · ' + where(x)) + '</p></header><article class="panel sv-doc">' + blocksHtml(x) + '</article></div>';
-    byId('readBack').onclick = function () { history.length > 1 ? history.back() : go('#/review'); };
+    var q = qid && Q[qid] && Q[qid].h && Q[qid].h.id === x.id ? Q[qid] : null;
+    var backLabel = (hoReturn && hoReturn.label) || 'Back';
+    var returnTarget = hoReturn ? hoReturn.fromHash : '';
+    root.innerHTML =
+      '<div class="page page-review sv-read-page">' +
+        '<div class="sv-read-bar">' +
+          '<div class="sv-read-top">' +
+            '<button type="button" class="btn btn-ghost btn-sm" id="readBack">← ' + esc(backLabel) + '</button>' +
+            '<div class="sv-read-actions">' +
+              '<button type="button" class="sv-ho-x" id="readClose" aria-label="Close handout">✕</button>' +
+            '</div>' +
+          '</div>' +
+          '<div class="sv-read-tools">' +
+            '<search class="sv-ho-find"><label class="visually-hidden" for="hoFindInput">Find in handout</label>' +
+              '<input type="search" id="hoFindInput" class="sv-ho-find-input" placeholder="Find in handout…" autocomplete="off">' +
+              '<button type="button" class="sv-ho-tool-btn" id="hoPrevHit" aria-label="Previous match" disabled>‹</button>' +
+              '<button type="button" class="sv-ho-tool-btn" id="hoNextHit" aria-label="Next match" disabled>›</button>' +
+            '</search>' +
+            '<span id="hoMatchStatus" class="sv-ho-status muted small" aria-live="polite"></span>' +
+          '</div>' +
+          '<div id="hoBanner" class="sv-ho-banner" hidden></div>' +
+        '</div>' +
+        '<header class="rv-head">' +
+          '<h1 class="rv-cat">' + esc(x.title) + '</h1>' +
+          '<p class="rv-sub">' + esc(groupName(x) + ' · ' + where(x)) + '</p>' +
+        '</header>' +
+        '<article class="panel sv-doc">' + blocksHtml(x) + '</article>' +
+      '</div>';
+
+    function leaveReader() {
+      if (returnTarget) {
+        restoreState = hoReturn && hoReturn.fromHash === returnTarget ? hoReturn : { fromHash: returnTarget, scrollY: 0 };
+        hoReturn = null;
+        go(returnTarget);
+      } else if (history.length > 1) {
+        history.back();
+      } else {
+        go('#/review');
+      }
+    }
+    byId('readBack').onclick = byId('readClose').onclick = leaveReader;
+    byId('hoPrevHit').onclick = function () { stepHandoutMatch(-1); };
+    byId('hoNextHit').onclick = function () { stepHandoutMatch(1); };
+    var timer = null;
+    byId('hoFindInput').oninput = function () {
+      clearTimeout(timer);
+      var val = this.value;
+      timer = setTimeout(function () { searchHandoutText(val); }, 120);
+    };
+    byId('hoFindInput').onkeydown = function (e) {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        if (hoState.matches.length) stepHandoutMatch(e.shiftKey ? -1 : 1);
+        else searchHandoutText(this.value);
+      }
+    };
+    document.onkeydown = function (e) {
+      if (e.key === 'Escape' && !(e.target.closest && e.target.closest('#hoFindInput'))) leaveReader();
+    };
+
+    var docEl = root.querySelector('.sv-doc');
+    highlightQuestionInHandout(docEl, q, q ? q.p : 1);
   }
 
   // ------------------------------------------------------------ quiz building
@@ -554,7 +615,6 @@
       if ((el = byId('exFinish'))) el.onclick = finish;
       byId('exSubmit').onclick = finish;
       document.onkeydown = function (e) {
-        if (hoModal && hoModal.open) return;
         var typing = e.target.closest && e.target.closest('input, textarea, select');
         if (e.key === 'Enter' && !(e.target.closest && e.target.closest('textarea, button, a'))) {
           e.preventDefault();
@@ -654,12 +714,9 @@
   menuBtn.onclick = function () { menu(mobileNav.hidden); };
   byId('menuClose').onclick = backdrop.onclick = function () { menu(false); };
 
-  // ------------------------------------------------------------ in-app extracted handout viewer (auto-highlight question & answer, easy X / Back to exam)
-  var hoModal = null;
+  // ------------------------------------------------------------ main-panel handout highlighting & return navigation
+  var hoReturn = null, restoreState = null;
   var hoState = {
-    handoutId: null,
-    lastTrigger: null,
-    scrollY: 0,
     matches: [],
     activeIdx: 0
   };
@@ -777,57 +834,6 @@
     if (full.length >= 4) sets.push({ needles: [full], all: false });
     return sets;
   }
-  function ensureHandoutModal() {
-    if (hoModal) return hoModal;
-    var dlg = document.createElement('dialog');
-    dlg.id = 'handoutModal';
-    dlg.className = 'sv-ho-modal';
-    dlg.setAttribute('closedby', 'any');
-    dlg.setAttribute('aria-labelledby', 'hoModalTitle');
-    dlg.innerHTML =
-      '<div class="sv-ho-head">' +
-        '<div class="sv-ho-title-wrap"><h2 id="hoModalTitle" class="sv-ho-title">Handout</h2><p id="hoModalMeta" class="sv-ho-meta muted small"></p></div>' +
-        '<div class="sv-ho-head-actions">' +
-          '<button type="button" class="btn btn-ghost btn-sm" id="hoBackBtn">← Back</button>' +
-          '<button type="button" class="sv-ho-x" id="hoCloseBtn" aria-label="Close handout">✕</button>' +
-        '</div>' +
-      '</div>' +
-      '<div class="sv-ho-toolbar">' +
-        '<search class="sv-ho-find"><label class="visually-hidden" for="hoFindInput">Find in handout</label>' +
-          '<input type="search" id="hoFindInput" class="sv-ho-find-input" placeholder="Find in handout…" autocomplete="off">' +
-          '<button type="button" class="sv-ho-tool-btn" id="hoPrevHit" aria-label="Previous match" disabled>‹</button>' +
-          '<button type="button" class="sv-ho-tool-btn" id="hoNextHit" aria-label="Next match" disabled>›</button>' +
-        '</search>' +
-        '<span id="hoMatchStatus" class="sv-ho-status muted small" aria-live="polite"></span>' +
-      '</div>' +
-      '<div id="hoBanner" class="sv-ho-banner" hidden></div>' +
-      '<div id="hoBody" class="sv-ho-body" tabindex="0"></div>';
-    document.body.appendChild(dlg);
-    hoModal = dlg;
-
-    byId('hoBackBtn').onclick = byId('hoCloseBtn').onclick = function () { dlg.close(); };
-    dlg.addEventListener('click', function (e) { if (e.target === dlg) dlg.close(); });
-    dlg.addEventListener('close', function () {
-      window.scrollTo(0, hoState.scrollY || 0);
-      if (hoState.lastTrigger && document.contains(hoState.lastTrigger)) hoState.lastTrigger.focus({ preventScroll: true });
-    });
-    byId('hoPrevHit').onclick = function () { stepHandoutMatch(-1); };
-    byId('hoNextHit').onclick = function () { stepHandoutMatch(1); };
-    var timer = null;
-    byId('hoFindInput').oninput = function () {
-      clearTimeout(timer);
-      var val = this.value;
-      timer = setTimeout(function () { searchHandoutText(val); }, 120);
-    };
-    byId('hoFindInput').onkeydown = function (e) {
-      if (e.key === 'Enter') {
-        e.preventDefault();
-        if (hoState.matches.length) stepHandoutMatch(e.shiftKey ? -1 : 1);
-        else searchHandoutText(this.value);
-      }
-    };
-    return dlg;
-  }
   function setHoStatus(text) {
     var el = byId('hoMatchStatus');
     if (el) el.textContent = text || '';
@@ -840,16 +846,8 @@
   }
   function updateHoButtons() {
     var n = hoState.matches.length;
-    byId('hoPrevHit').disabled = n < 2;
-    byId('hoNextHit').disabled = n < 2;
-  }
-  function scrollHoElement(el, center, instant) {
-    var body = byId('hoBody');
-    if (!body || !el) return;
-    var bRect = body.getBoundingClientRect(), eRect = el.getBoundingClientRect();
-    var top = Math.max(0, body.scrollTop + (eRect.top - bRect.top) - (center ? Math.max(0, (body.clientHeight - eRect.height) / 2) : 12));
-    if (instant) body.scrollTop = top;
-    else body.scrollTo({ top: top, behavior: 'smooth' });
+    if (byId('hoPrevHit')) byId('hoPrevHit').disabled = n < 2;
+    if (byId('hoNextHit')) byId('hoNextHit').disabled = n < 2;
   }
   function activateHandoutMatch(idx, statusLabel, instant) {
     var matches = hoState.matches;
@@ -857,7 +855,7 @@
     hoState.activeIdx = (idx + matches.length) % matches.length;
     matches.forEach(function (m, i) { m.classList.toggle('active', i === hoState.activeIdx); });
     var target = matches[hoState.activeIdx];
-    scrollHoElement(target, true, instant);
+    target.scrollIntoView({ block: 'center', behavior: instant ? 'auto' : 'smooth' });
     setHoStatus(statusLabel || (matches.length > 1 ? 'Match ' + (hoState.activeIdx + 1) + ' of ' + matches.length : 'Highlighted'));
     updateHoButtons();
   }
@@ -873,9 +871,7 @@
     setHoBanner('');
     var elems = Array.prototype.slice.call(docEl.querySelectorAll('h3, p, td, th'));
     if (!q) {
-      var pEl = docEl.querySelector('[data-page="' + preferredPage + '"]');
-      if (pEl) scrollHoElement(pEl, false, true);
-      setHoStatus('Page ' + preferredPage);
+      setHoStatus('');
       return;
     }
 
@@ -921,12 +917,12 @@
       activateHandoutMatch(0, 'Highlighted · Page ' + (elemPage(matchedElems[0].el) || q.p), true);
     } else {
       var fallbackEl = onPage[0] || elems[0];
-      if (fallbackEl) scrollHoElement(fallbackEl, false, true);
+      if (fallbackEl) fallbackEl.scrollIntoView({ block: 'center', behavior: 'auto' });
       setHoStatus('Page ' + q.p);
     }
   }
   function searchHandoutText(rawQuery) {
-    var docEl = byId('hoBody') && byId('hoBody').querySelector('.sv-doc');
+    var docEl = root.querySelector('.sv-doc');
     if (!docEl) return;
     clearHandoutMarks(docEl);
     hoState.matches = [];
@@ -944,38 +940,18 @@
     if (!marks.length) { setHoStatus('No matches'); return; }
     activateHandoutMatch(0);
   }
-  function openHandoutViewer(handoutId, pageNum, qid, backLabel, triggerEl) {
-    var h = BY_ID[handoutId];
-    if (!h) return;
-    var q = qid ? Q[qid] : null;
-    var targetPage = Math.max(1, pageNum || (q ? q.p : 1));
-    var dlg = ensureHandoutModal();
-    hoState.lastTrigger = triggerEl || document.activeElement;
-    hoState.scrollY = window.scrollY;
-    byId('hoModalTitle').textContent = h.title;
-    byId('hoModalMeta').textContent = groupName(h) + ' · ' + where(h) + ' · Page ' + targetPage;
-    byId('hoBackBtn').textContent = '← ' + (backLabel || 'Back');
-    byId('hoFindInput').value = '';
-
-    var body = byId('hoBody');
-    if (hoState.handoutId !== h.id) {
-      hoState.handoutId = h.id;
-      body.innerHTML = '<article class="sv-doc">' + blocksHtml(h) + '</article>';
-    }
-    if (!dlg.open) dlg.showModal();
-    highlightQuestionInHandout(body.querySelector('.sv-doc'), q, targetPage);
-  }
 
   document.addEventListener('click', function (e) {
     var hoBtn = e.target.closest && e.target.closest('[data-open-handout]');
     if (hoBtn) {
-      openHandoutViewer(
-        hoBtn.getAttribute('data-open-handout'),
-        +hoBtn.getAttribute('data-ho-page') || 1,
-        hoBtn.getAttribute('data-ho-qid') || '',
-        hoBtn.getAttribute('data-ho-back') || 'Back',
-        hoBtn
-      );
+      var hid = hoBtn.getAttribute('data-open-handout');
+      var qid = hoBtn.getAttribute('data-ho-qid') || '';
+      hoReturn = {
+        fromHash: location.hash || '#/',
+        scrollY: window.scrollY,
+        label: hoBtn.getAttribute('data-ho-back') || 'Back'
+      };
+      go('#/read/' + hid + (qid ? '/' + qid : ''));
       return;
     }
     if (!e.target.closest || !e.target.closest('[data-theme-toggle]')) return;
@@ -1008,11 +984,20 @@
       a.classList.toggle('active', on);
       if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     });
-    window.scrollTo(0, 0);
+    var curHash = location.hash || '#/';
+    if (name !== 'read') {
+      if (!restoreState && hoReturn && hoReturn.fromHash === curHash) {
+        restoreState = hoReturn;
+        hoReturn = null;
+      } else if (hoReturn && hoReturn.fromHash !== curHash) {
+        hoReturn = null;
+      }
+    }
+    if (!restoreState || restoreState.fromHash !== curHash) window.scrollTo(0, 0);
     if (!H.length) { root.innerHTML = '<div class="page"><div class="notice notice-error">No handout data. Run <code>python3 tools/build.py</code>.</div></div>'; return; }
     if (name === 'handouts') handoutsView();
     else if (name === 'review') review();
-    else if (name === 'read') reader(parts[1]);
+    else if (name === 'read') reader(parts[1], parts[2]);
     else if (path === 'quiz/setup') quizSetup();
     else if (path === 'quiz') quizView();
     else if (name === 'result') resultView(parts[1]);
@@ -1020,6 +1005,11 @@
     else if (name === 'weak') weakView();
     else if (name === 'settings') settingsView();
     else dashboard();
+    if (restoreState && restoreState.fromHash === curHash) {
+      var targetY = restoreState.scrollY || 0;
+      restoreState = null;
+      window.scrollTo(0, targetY);
+    }
   }
   // ------------------------------------------------------------ installable app
   var installPrompt = null;
