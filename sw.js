@@ -2,7 +2,7 @@
    App files are served from cache and refreshed in the background, so a new
    build shows up on the next launch. Handout PDFs and the music are cached
    the first time they are opened. Bump VERSION to drop old caches. */
-var VERSION = 'sv-v5';
+var VERSION = 'sv-v6';
 var SHELL = [
   './',
   'index.html',
@@ -11,8 +11,6 @@ var SHELL = [
   'vault.css',
   'app.js',
   'data/data.js',
-  'vendor/pdfjs/pdf.min.mjs',
-  'vendor/pdfjs/pdf.worker.min.mjs',
   'manifest.webmanifest',
   'assets/logo.svg',
   'assets/icons/icon-192.png',

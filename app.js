@@ -213,14 +213,15 @@
       h += '<div class="btn-row"><button type="button" class="btn btn-primary" data-exam>Take exam (' + questions.length + ')</button></div></header>';
 
       list.forEach(function (x) {
-        h += '<section class="sv-group" id="g-' + x.id + '"><h2 class="section-title">' + esc(x.title) + '</h2><p class="rv-sub">' + esc(where(x)) + ' · <a href="#/read/' + x.id + '">Read handout</a> · ' + pdfBtnHtml(x.id, 1, '') + '</p><ol class="rv-list">' +
+        h += '<section class="sv-group" id="g-' + x.id + '"><h2 class="section-title">' + esc(x.title) + '</h2><p class="rv-sub">' + esc(where(x)) + ' · ' + handoutBtnHtml(x.id, 1, '', '', 'Read handout', 'Back to reviewer') + '</p><ol class="rv-list">' +
           x.questions.map(function (q) {
             var p = progress[q.id] || {};
             return '<li class="rv-q" data-qid="' + q.id + '"><div class="rv-lead"><span class="rv-num">' + (++n) + '.</span><div class="rv-reply">' +
               (!reviewState.hide || shown[q.id] ? answerHtml(q) : '<button type="button" class="rv-reveal" data-reveal="' + q.id + '">Show answer</button>') + '</div>' +
               '<button type="button" class="rv-mark ok" data-mark="m" data-id="' + q.id + '" aria-pressed="' + !!p.m + '" aria-label="Mastered" title="Mastered">✓</button>' +
               '<button type="button" class="rv-mark warn" data-mark="d" data-id="' + q.id + '" aria-pressed="' + !!p.d + '" aria-label="Difficult" title="Difficult">!</button></div>' +
-              '<p class="question-text">' + esc(q.q) + '</p></li>';
+              '<p class="question-text">' + esc(q.q) + '</p>' +
+              '<div class="rv-foot">' + handoutBtnHtml(x.id, q.p, q.id, 'sv-pdf-link sv-rv-handout', 'Highlight in handout · p. ' + q.p, 'Back to reviewer') + '</div></li>';
           }).join('') + '</ol></section>';
       });
       h += '<p class="muted small" id="rvNone" hidden>No matching questions.</p><nav class="rv-next"><button type="button" class="btn btn-primary" data-exam>Take exam (' + questions.length + ')</button></nav></section></div>';
@@ -260,22 +261,26 @@
     }
     draw();
   }
-  function tableHtml(rows, note) {
+  function tableHtml(rows, note, page) {
     // 3+ columns of long text or long headings: shown as labelled cards on phones instead of a cramped grid
     var cards = rows[0].length > 2 && (rows[0].join('').length > 40 || rows.some(function (r) { return r.some(function (c) { return c.length > 40; }); }));
-    return '<div class="sv-table-wrap" role="region" aria-label="Table" tabindex="0"><table class="sv-table' + (cards ? ' cards' : '') + '"><thead><tr>' +
+    return '<div class="sv-table-wrap" role="region" aria-label="Table" tabindex="0"' + (page ? ' data-page="' + page + '"' : '') + '><table class="sv-table' + (cards ? ' cards' : '') + '"><thead><tr>' +
       rows[0].map(function (c) { return '<th scope="col">' + esc(c) + '</th>'; }).join('') + '</tr></thead><tbody>' +
       rows.slice(1).map(function (r) { return '<tr>' + r.map(function (c, i) { return '<td data-label="' + esc(rows[0][i] || '') + '">' + esc(c) + '</td>'; }).join('') + '</tr>'; }).join('') +
-      '</tbody></table></div>' + (note ? '<p class="muted small sv-table-note">' + esc(note) + '</p>' : '');
+      '</tbody></table></div>' + (note ? '<p class="muted small sv-table-note"' + (page ? ' data-page="' + page + '"' : '') + '>' + esc(note) + '</p>' : '');
+  }
+  function blocksHtml(x) {
+    return x.blocks.map(function (b) {
+      if (b.t === 't') return tableHtml(b.r, b.n, b.p);
+      var pa = b.p ? ' data-page="' + b.p + '"' : '';
+      return b.t === 'h' ? '<h3' + pa + '>' + esc(b.x) + '</h3>' : '<p' + pa + (b.t === 'b' ? ' class="l' + b.l + '"' : '') + '>' + esc(b.x) + '</p>';
+    }).join('') + '<p class="muted small">Text extracted from the handout, with tables rebuilt from it.</p>';
   }
   function reader(id) {
     var x = BY_ID[id];
     if (!x) return go('#/handouts');
-    root.innerHTML = '<div class="page page-review"><header class="rv-head"><div class="btn-row"><button type="button" class="btn btn-ghost btn-sm" id="readBack">‹ Back</button>' + pdfBtnHtml(x.id, 1, '', 'btn btn-ghost btn-sm') + '</div>' +
-      '<h1 class="rv-cat">' + esc(x.title) + '</h1><p class="rv-sub">' + esc(groupName(x) + ' · ' + where(x)) + '</p></header><article class="panel sv-doc">' + x.blocks.map(function (b) {
-        if (b.t === 't') return tableHtml(b.r, b.n);
-        return b.t === 'h' ? '<h3>' + esc(b.x) + '</h3>' : '<p' + (b.t === 'b' ? ' class="l' + b.l + '"' : '') + '>' + esc(b.x) + '</p>';
-      }).join('') + '<p class="muted small">Text extracted from the PDF. Tables are rebuilt from the PDF; for figures and code layout, use Open PDF.</p></article></div>';
+    root.innerHTML = '<div class="page page-review"><header class="rv-head"><div class="btn-row"><button type="button" class="btn btn-ghost btn-sm" id="readBack">‹ Back</button></div>' +
+      '<h1 class="rv-cat">' + esc(x.title) + '</h1><p class="rv-sub">' + esc(groupName(x) + ' · ' + where(x)) + '</p></header><article class="panel sv-doc">' + blocksHtml(x) + '</article></div>';
     byId('readBack').onclick = function () { history.length > 1 ? history.back() : go('#/review'); };
   }
 
@@ -395,9 +400,10 @@
     var hit = q.a.map(function (a) { return given.some(function (g) { return names(a).indexOf(g) !== -1; }); });
     return { hit: hit, correct: hit.every(Boolean) };
   }
-  function pdfBtnHtml(handoutId, page, qid, extraClass, labelText) {
-    return '<button type="button" class="' + (extraClass || 'sv-pdf-link') + '" data-open-pdf="' + esc(handoutId) + '" data-pdf-page="' + (page || 1) + '"' +
-      (qid ? ' data-pdf-qid="' + esc(qid) + '"' : '') + '>' + esc(labelText || 'Open PDF') + '</button>';
+  function handoutBtnHtml(handoutId, page, qid, extraClass, labelText, backLabel) {
+    return '<button type="button" class="' + (extraClass || 'sv-pdf-link') + '" data-open-handout="' + esc(handoutId) + '" data-ho-page="' + (page || 1) + '"' +
+      (qid ? ' data-ho-qid="' + esc(qid) + '"' : '') +
+      (backLabel ? ' data-ho-back="' + esc(backLabel) + '"' : '') + '>' + esc(labelText || 'Read handout') + '</button>';
   }
   function mcChoicesHtml(choices, correctId, pickedId, answered, interactive) {
     return '<div class="choices"' + (interactive ? ' role="radiogroup" aria-label="Answer choices"' : '') + '>' + choices.map(function (id, i) {
@@ -437,14 +443,14 @@
           '</li>';
       }).join('') + '</ul></div>';
   }
-  function explain(item, q) {
-    var h = '<div class="explain-body"><p><strong>From the handout, page ' + q.p + (q.img ? ' (a figure — check the PDF)' : '') + ':</strong></p><p class="sv-source">' + esc(q.s.replace(/ • /g, '\n• ')) + '</p>';
+  function explain(item, q, backLabel) {
+    var h = '<div class="explain-body"><p><strong>From the handout, page ' + q.p + (q.img ? ' (figure)' : '') + ':</strong></p><p class="sv-source">' + esc(q.s.replace(/ • /g, '\n• ')) + '</p>';
     if (q.k === 'term') {
       var others = item.choices ? item.choices.filter(function (id) { return id !== q.id; }).map(function (id) { return Q[id]; }) : q.h.questions.filter(function (o) { return o.k === 'term' && o.id !== q.id && o.g === q.g; });
       var near = others.filter(function (o) { return o.g === q.g; })[0] || others[0];
       if (near && !q.w && !near.w) h += '<p class="muted small"><strong>Not to be confused with ' + esc(near.a) + ':</strong> ' + esc(near.q.replace(/_____/g, near.a)) + '</p>';
     }
-    return h + '<p class="muted small">' + esc(q.h.title + ' · ' + where(q.h)) + ' · ' + pdfBtnHtml(q.h.id, q.p, q.id) + '</p></div>';
+    return h + '<div class="muted small sv-feedback-meta"><span>' + esc(q.h.title + ' · ' + where(q.h)) + ' · Page ' + q.p + '</span>' + handoutBtnHtml(q.h.id, q.p, q.id, '', 'Read handout', backLabel || 'Back') + '</div></div>';
   }
 
   function quizView() {
@@ -476,7 +482,7 @@
         h += '<div class="feedback ' + (ans.ok ? 'ok' : 'bad') + '" role="status"><div class="feedback-head">' + (ans.ok ? '✓ Correct' : '✕ Incorrect') + '</div>';
         if (item.type === 'mc' && !ans.ok) {
           h += wrongChoicesHtml(item.choices, q.id, ans.v, q.h.id) +
-            '<div class="muted small sv-feedback-meta"><span>' + esc(q.h.title + ' · ' + where(q.h)) + ' · Page ' + q.p + (q.img ? ' (figure)' : '') + '</span>' + pdfBtnHtml(q.h.id, q.p, q.id) + '</div>';
+            '<div class="muted small sv-feedback-meta"><span>' + esc(q.h.title + ' · ' + where(q.h)) + ' · Page ' + q.p + (q.img ? ' (figure)' : '') + '</span>' + handoutBtnHtml(q.h.id, q.p, q.id, '', 'Read handout', 'Back to exam') + '</div>';
         } else {
           if (item.type === 'ident') h += '<p>Answer: <strong>' + esc(q.a) + '</strong></p>';
           if (item.type === 'enum') {
@@ -484,7 +490,7 @@
             h += '<ul class="plain-list">' + q.a.map(function (a, i) { return '<li>' + (g.hit[i] ? '✓ ' : '✕ ') + esc(a) + '</li>'; }).join('') + '</ul>';
           }
           if (!ans.ok && item.type !== 'mc') h += '<button type="button" class="btn btn-ghost btn-sm" id="exOverride">My answer was right</button>';
-          h += explain(item, q);
+          h += explain(item, q, 'Back to exam');
         }
         h += '</div>';
       }
@@ -548,7 +554,7 @@
       if ((el = byId('exFinish'))) el.onclick = finish;
       byId('exSubmit').onclick = finish;
       document.onkeydown = function (e) {
-        if (pdfModal && pdfModal.open) return;
+        if (hoModal && hoModal.open) return;
         var typing = e.target.closest && e.target.closest('input, textarea, select');
         if (e.key === 'Enter' && !(e.target.closest && e.target.closest('textarea, button, a'))) {
           e.preventDefault();
@@ -580,16 +586,16 @@
         h += '<article class="panel sv-result-card">' + meta + '<p class="question-text">' + esc(q.q) + '</p>' +
           mcChoicesHtml(x.choices, q.id, x.done ? x.v : null, true, false) +
           wrongChoicesHtml(x.choices, q.id, x.done ? x.v : null, q.h.id) +
-          '<div class="muted small sv-feedback-meta"><span>' + esc(q.h.title + ' · ' + where(q.h)) + ' · Page ' + q.p + (q.img ? ' (figure)' : '') + '</span>' + pdfBtnHtml(q.h.id, q.p, q.id) + '</div></article>';
+          '<div class="muted small sv-feedback-meta"><span>' + esc(q.h.title + ' · ' + where(q.h)) + ' · Page ' + q.p + (q.img ? ' (figure)' : '') + '</span>' + handoutBtnHtml(q.h.id, q.p, q.id, '', 'Read handout', 'Back to result') + '</div></article>';
       } else if (x.type === 'mc') {
         var pickedQ = x.done && Q[x.v];
         h += '<article class="panel sv-result-card">' + meta + '<p class="question-text">' + esc(q.q) + '</p>' +
           '<div class="choice correct"><span class="choice-letter">✓</span><span class="choice-text">' + esc(listText(q)) + '</span><span class="visually-hidden"> (correct answer)</span></div>' +
           (pickedQ ? '<ul class="sv-wrong-list" role="list"><li class="sv-wrong-item is-picked"><div class="sv-wrong-head"><span class="sv-wrong-letter">✕</span><span class="sv-wrong-term">' + esc(listText(pickedQ)) + '</span><span class="choice-tag bad">Your answer</span></div><p class="sv-wrong-q">' + esc(pickedQ.q) + '</p></li></ul>' : '') +
-          '<div class="muted small sv-feedback-meta"><span>' + esc(q.h.title + ' · ' + where(q.h)) + ' · Page ' + q.p + (q.img ? ' (figure)' : '') + '</span>' + pdfBtnHtml(q.h.id, q.p, q.id) + '</div></article>';
+          '<div class="muted small sv-feedback-meta"><span>' + esc(q.h.title + ' · ' + where(q.h)) + ' · Page ' + q.p + (q.img ? ' (figure)' : '') + '</span>' + handoutBtnHtml(q.h.id, q.p, q.id, '', 'Read handout', 'Back to result') + '</div></article>';
       } else {
         var yours = !x.done ? 'Not answered' : x.v;
-        h += '<article class="panel sv-result-card">' + meta + '<p class="question-text">' + esc(q.q) + '</p><p>Answer: <strong>' + esc([].concat(q.a).join(', ')) + '</strong></p><p class="muted">Yours: ' + esc(yours) + '</p><details class="explain"><summary>Explanation</summary>' + explain({}, q) + '</details></article>';
+        h += '<article class="panel sv-result-card">' + meta + '<p class="question-text">' + esc(q.q) + '</p><p>Answer: <strong>' + esc([].concat(q.a).join(', ')) + '</strong></p><p class="muted">Yours: ' + esc(yours) + '</p><details class="explain"><summary>Explanation</summary>' + explain({}, q, 'Back to result') + '</details></article>';
       }
     });
     root.innerHTML = h + '</div>';
@@ -648,586 +654,328 @@
   menuBtn.onclick = function () { menu(mobileNav.hidden); };
   byId('menuClose').onclick = backdrop.onclick = function () { menu(false); };
 
-  // ------------------------------------------------------------ in-app PDF viewer (zero new tabs, reuses open handout, auto-highlights)
-  var pdfModal = null, pdfLibPromise = null;
-  var pdfState = {
+  // ------------------------------------------------------------ in-app extracted handout viewer (auto-highlight question & answer, easy X / Back to exam)
+  var hoModal = null;
+  var hoState = {
     handoutId: null,
-    doc: null,
-    loadingTask: null,
-    numPages: 0,
-    scale: 1,
-    slots: [],
-    observer: null,
-    gen: 0,
     lastTrigger: null,
-    currentMatches: [],
-    activeMatchIdx: 0,
-    activeQuestion: null,
-    activeQuery: '',
-    renderGen: 0
+    scrollY: 0,
+    matches: [],
+    activeIdx: 0
   };
 
-  function squashPdf(s) {
+  function squashHo(s) {
     return String(s || '').normalize('NFKC').toLowerCase().replace(/[^a-z0-9]/g, '');
   }
-  function loadPdfJs() {
-    if (!pdfLibPromise) {
-      pdfLibPromise = import('./vendor/pdfjs/pdf.min.mjs').then(function (lib) {
-        lib.GlobalWorkerOptions.workerSrc = new URL('vendor/pdfjs/pdf.worker.min.mjs', location.href).href;
-        return lib;
-      });
-    }
-    return pdfLibPromise;
-  }
-  function buildCleanIndexFromItems(items) {
-    var clean = '';
-    for (var i = 0; i < items.length; i++) {
-      var str = (items[i].str || '').normalize('NFKC');
-      var nextStr = i + 1 < items.length ? (items[i + 1].str || '').normalize('NFKC').trimStart() : '';
-      if (str.endsWith('-') && /^[a-z]/.test(nextStr)) str = str.slice(0, -1);
-      for (var j = 0; j < str.length; j++) {
-        var ch = str[j].toLowerCase();
-        if (/[a-z0-9]/.test(ch)) clean += ch;
-      }
-    }
-    return clean;
-  }
-  function buildSpanIndex(divs) {
-    var clean = '', chars = [];
-    for (var s = 0; s < divs.length; s++) {
-      var div = divs[s];
-      if (div._orig === undefined) div._orig = div.textContent || '';
-      var raw = div._orig;
-      var nextRaw = '';
-      for (var k = s + 1; k < divs.length; k++) {
-        if (divs[k]._orig === undefined) divs[k]._orig = divs[k].textContent || '';
-        if (divs[k]._orig.trim()) { nextRaw = divs[k]._orig.trimStart(); break; }
-      }
-      var skipHyphen = raw.endsWith('-') && /^[a-z]/.test(nextRaw.normalize('NFKC'));
-      var limit = skipHyphen ? raw.length - 1 : raw.length;
-      for (var j = 0; j < limit; j++) {
-        var normCh = raw[j].normalize('NFKC').toLowerCase();
-        for (var m = 0; m < normCh.length; m++) {
-          var c = normCh[m];
-          if (/[a-z0-9]/.test(c)) {
-            clean += c;
-            chars.push({ spanIdx: s, start: j, end: j + 1 });
-          }
+  function buildElemIndex(el) {
+    if (el._idx) return el._idx;
+    if (el._orig === undefined) el._orig = el.textContent || '';
+    var raw = el._orig, clean = '', chars = [];
+    for (var j = 0; j < raw.length; j++) {
+      var normCh = raw[j].normalize('NFKC').toLowerCase();
+      for (var m = 0; m < normCh.length; m++) {
+        var c = normCh[m];
+        if (/[a-z0-9]/.test(c)) {
+          clean += c;
+          chars.push({ start: j, end: j + 1 });
         }
       }
     }
-    return { clean: clean, chars: chars };
+    return (el._idx = { clean: clean, chars: chars });
   }
-  function clearPageMarks(slot) {
-    if (!slot || !slot.divs) return;
-    for (var i = 0; i < slot.divs.length; i++) {
-      var d = slot.divs[i];
-      if (d._orig !== undefined && d._marked) {
-        d.textContent = d._orig;
-        d._marked = false;
-      }
-    }
+  function clearHandoutMarks(docEl) {
+    if (!docEl) return;
+    Array.prototype.forEach.call(docEl.querySelectorAll('[data-ho-marked]'), function (el) {
+      if (el._orig !== undefined) el.textContent = el._orig;
+      el.removeAttribute('data-ho-marked');
+    });
   }
-  function wrapRangesInSlot(slot, ranges) {
-    if (!ranges.length || !slot.spanIdx) return [];
-    var chars = slot.spanIdx.chars, divs = slot.divs;
-    var bySpan = {};
-    ranges.forEach(function (r, matchGroup) {
-      var perSpan = {};
-      for (var p = r.start; p < r.end; p++) {
-        var c = chars[p];
-        if (!c) continue;
-        if (!perSpan[c.spanIdx]) perSpan[c.spanIdx] = { start: c.start, end: c.end, group: matchGroup };
-        else {
-          if (c.start < perSpan[c.spanIdx].start) perSpan[c.spanIdx].start = c.start;
-          if (c.end > perSpan[c.spanIdx].end) perSpan[c.spanIdx].end = c.end;
-        }
-      }
-      Object.keys(perSpan).forEach(function (k) {
-        (bySpan[k] = bySpan[k] || []).push(perSpan[k]);
-      });
-    });
-    var groups = ranges.map(function () { return []; });
-    Object.keys(bySpan).forEach(function (key) {
-      var idx = +key, segs = bySpan[key].sort(function (a, b) { return a.start - b.start; }), span = divs[idx], raw = span && (span._orig || '');
-      if (!span || !segs.length) return;
-      span.textContent = '';
-      var cursor = 0;
-      segs.forEach(function (seg) {
-        var s = Math.max(cursor, seg.start), e = seg.end;
-        if (e <= s) return;
-        if (s > cursor) span.appendChild(document.createTextNode(raw.slice(cursor, s)));
-        var mark = document.createElement('mark');
-        mark.className = 'sv-pdf-hit';
-        mark.appendChild(document.createTextNode(raw.slice(s, e)));
-        span.appendChild(mark);
-        groups[seg.group].push(mark);
-        cursor = e;
-      });
-      if (cursor < raw.length) span.appendChild(document.createTextNode(raw.slice(cursor)));
-      span._marked = true;
-    });
-    return groups.filter(function (g) { return g.length > 0; });
-  }
-  function questionNeedles(q) {
-    if (!q) return [];
-    var out = [], src = String(q.s || '').replace(/•/g, ' ').trim();
-    var full = squashPdf(src);
-    if (full.length >= 12) out.push([full]);
-    var parts = src.split(/(?<=[.?!])\s+/).map(squashPdf).filter(function (x) { return x.length >= 12; });
-    parts.forEach(function (p) {
-      out.push([p]);
-      if (p.length > 45) out.push([p.slice(0, 45)], [p.slice(-45)]);
-    });
-    if (full.length > 40) out.push([full.slice(0, 40)], [full.slice(-40)]);
-    if (full.length > 26) out.push([full.slice(0, 26)]);
-    if (q.k === 'enum' && Array.isArray(q.a)) {
-      var enumNeedles = q.a.map(squashPdf).filter(function (x) { return x.length >= 4; });
-      if (enumNeedles.length) out.push(enumNeedles);
+  function mergeRanges(ranges) {
+    if (!ranges.length) return [];
+    var sorted = ranges.slice().sort(function (a, b) { return a.start - b.start || a.end - b.end; });
+    var out = [{ start: sorted[0].start, end: sorted[0].end }];
+    for (var i = 1; i < sorted.length; i++) {
+      var prev = out[out.length - 1], cur = sorted[i];
+      if (cur.start <= prev.end) prev.end = Math.max(prev.end, cur.end);
+      else out.push({ start: cur.start, end: cur.end });
     }
-    if (q.img) {
-      var about = q.q + ' ' + q.s;
-      var ref = about.match(/\b(figure|fig\.|table)\s*(\d+(?:\.\d+)?)/i);
-      if (ref) out.push([squashPdf((ref[1].toLowerCase().indexOf('fig') === 0 ? 'figure' : 'table') + ref[2])]);
-      var quoted = about.match(/[“"]([^”"]{6,60})[”"]/);
-      if (quoted) out.push([squashPdf(quoted[1])]);
-    }
-    if (full.length >= 4) out.push([full]);
-    if (q.k === 'term' && squashPdf(q.a).length >= 4) out.push([squashPdf(q.a)]);
     return out;
   }
-  function findRangesInClean(clean, needleSet, findAll) {
-    var ranges = [];
-    needleSet.forEach(function (needle) {
-      if (!needle) return;
-      var at = clean.indexOf(needle);
-      while (at !== -1) {
-        ranges.push({ start: at, end: at + needle.length });
-        if (!findAll) break;
-        at = clean.indexOf(needle, at + needle.length);
-      }
+  function applyMarksToElem(el, cleanRanges) {
+    var idx = buildElemIndex(el), merged = mergeRanges(cleanRanges);
+    if (!merged.length || !idx.chars.length) return [];
+    var raw = el._orig || '', marks = [];
+    var rawRanges = [];
+    merged.forEach(function (r) {
+      var s = idx.chars[r.start], e = idx.chars[r.end - 1];
+      if (s && e) rawRanges.push({ start: s.start, end: e.end });
     });
-    return ranges;
+    rawRanges = mergeRanges(rawRanges);
+    el.textContent = '';
+    var cursor = 0;
+    rawRanges.forEach(function (rr) {
+      if (rr.start > cursor) el.appendChild(document.createTextNode(raw.slice(cursor, rr.start)));
+      var mark = document.createElement('mark');
+      mark.className = 'sv-hl';
+      mark.appendChild(document.createTextNode(raw.slice(rr.start, rr.end)));
+      el.appendChild(mark);
+      marks.push(mark);
+      cursor = rr.end;
+    });
+    if (cursor < raw.length) el.appendChild(document.createTextNode(raw.slice(cursor)));
+    el.setAttribute('data-ho-marked', '1');
+    return marks;
   }
-  function ensurePdfModal() {
-    if (pdfModal) return pdfModal;
+  function elemPage(el) {
+    var holder = el.closest ? el.closest('[data-page]') : null;
+    return holder ? +holder.getAttribute('data-page') : 0;
+  }
+  function findSubstrings(clean, needle, findAll) {
+    var out = [];
+    if (!needle) return out;
+    var at = clean.indexOf(needle);
+    while (at !== -1) {
+      out.push({ start: at, end: at + needle.length });
+      if (!findAll) break;
+      at = clean.indexOf(needle, at + needle.length);
+    }
+    return out;
+  }
+  function qaSupplementNeedles(q) {
+    var list = [];
+    if (!q) return list;
+    if (q.k === 'term' && squashHo(q.a).length >= 4) list.push(squashHo(q.a));
+    else if (q.k === 'enum' && Array.isArray(q.a)) {
+      q.a.forEach(function (a) { var sa = squashHo(a); if (sa.length >= 4) list.push(sa); });
+    }
+    String(q.q || '').split(/[?,;:]+|_____/).forEach(function (part) {
+      var sp = squashHo(part.replace(/^(what|which|who|how|why|when|where|enumerate|in the|according to)\b/i, ''));
+      if (sp.length >= 16) list.push(sp);
+    });
+    return uniq(list);
+  }
+  function questionSearchSets(q) {
+    var sets = [], src = String(q.s || '').replace(/•/g, ' ').trim(), full = squashHo(src);
+    if (full.length >= 8) sets.push({ needles: [full], all: false });
+    if (q.k === 'enum' && Array.isArray(q.a)) {
+      var items = q.a.map(squashHo).filter(function (x) { return x.length >= 4; });
+      if (items.length) sets.push({ needles: items, all: true });
+    }
+    var parts = src.split(/(?<=[.?!])\s+/).map(squashHo).filter(function (x) { return x.length >= 10; });
+    parts.forEach(function (p) {
+      sets.push({ needles: [p], all: false });
+      if (p.length > 35) sets.push({ needles: [p.slice(0, 35)], all: false }, { needles: [p.slice(-35)], all: false });
+    });
+    if (full.length > 35) sets.push({ needles: [full.slice(0, 35)], all: false }, { needles: [full.slice(-35)], all: false });
+    if (q.k === 'term' && squashHo(q.a).length >= 4) sets.push({ needles: [squashHo(q.a)], all: false });
+    if (q.img || /\b(figure|fig\.|table)\s*\d+/i.test(q.q + ' ' + q.s)) {
+      var ref = (q.q + ' ' + q.s).match(/\b(figure|fig\.|table)\s*(\d+(?:\.\d+)?)/i);
+      if (ref) sets.push({ needles: [squashHo((ref[1].toLowerCase().indexOf('fig') === 0 ? 'figure' : 'table') + ref[2])], all: false });
+      var quoted = (q.q + ' ' + q.s).match(/[“"]([^”"]{6,60})[”"]/);
+      if (quoted) sets.push({ needles: [squashHo(quoted[1])], all: false });
+    }
+    if (full.length >= 4) sets.push({ needles: [full], all: false });
+    return sets;
+  }
+  function ensureHandoutModal() {
+    if (hoModal) return hoModal;
     var dlg = document.createElement('dialog');
-    dlg.id = 'pdfModal';
-    dlg.className = 'sv-pdf-modal';
+    dlg.id = 'handoutModal';
+    dlg.className = 'sv-ho-modal';
     dlg.setAttribute('closedby', 'any');
-    dlg.setAttribute('aria-labelledby', 'pdfModalTitle');
+    dlg.setAttribute('aria-labelledby', 'hoModalTitle');
     dlg.innerHTML =
-      '<div class="sv-pdf-head">' +
-        '<div class="sv-pdf-title-wrap"><h2 id="pdfModalTitle" class="sv-pdf-title">Handout PDF</h2><p id="pdfModalMeta" class="sv-pdf-meta muted small"></p></div>' +
-        '<div class="sv-pdf-head-actions">' +
-          '<a id="pdfExternalLink" class="btn btn-ghost btn-sm" target="_blank" rel="noopener">Open in tab</a>' +
-          '<button type="button" class="btn btn-ghost btn-sm" id="pdfCloseBtn" aria-label="Close PDF viewer">Close</button>' +
+      '<div class="sv-ho-head">' +
+        '<div class="sv-ho-title-wrap"><h2 id="hoModalTitle" class="sv-ho-title">Handout</h2><p id="hoModalMeta" class="sv-ho-meta muted small"></p></div>' +
+        '<div class="sv-ho-head-actions">' +
+          '<button type="button" class="btn btn-ghost btn-sm" id="hoBackBtn">← Back</button>' +
+          '<button type="button" class="sv-ho-x" id="hoCloseBtn" aria-label="Close handout">✕</button>' +
         '</div>' +
       '</div>' +
-      '<div class="sv-pdf-toolbar">' +
-        '<search class="sv-pdf-find"><label class="visually-hidden" for="pdfFindInput">Find in PDF</label>' +
-          '<input type="search" id="pdfFindInput" class="sv-pdf-find-input" placeholder="Find in PDF…" autocomplete="off">' +
-          '<button type="button" class="sv-pdf-tool-btn" id="pdfPrevHit" aria-label="Previous match" disabled>‹</button>' +
-          '<button type="button" class="sv-pdf-tool-btn" id="pdfNextHit" aria-label="Next match" disabled>›</button>' +
+      '<div class="sv-ho-toolbar">' +
+        '<search class="sv-ho-find"><label class="visually-hidden" for="hoFindInput">Find in handout</label>' +
+          '<input type="search" id="hoFindInput" class="sv-ho-find-input" placeholder="Find in handout…" autocomplete="off">' +
+          '<button type="button" class="sv-ho-tool-btn" id="hoPrevHit" aria-label="Previous match" disabled>‹</button>' +
+          '<button type="button" class="sv-ho-tool-btn" id="hoNextHit" aria-label="Next match" disabled>›</button>' +
         '</search>' +
-        '<span id="pdfMatchStatus" class="sv-pdf-status muted small" aria-live="polite"></span>' +
-        '<div class="sv-pdf-controls">' +
-          '<span id="pdfPageInfo" class="sv-pdf-page-info small num"></span>' +
-          '<button type="button" class="sv-pdf-tool-btn" id="pdfZoomOut" aria-label="Zoom out">−</button>' +
-          '<button type="button" class="sv-pdf-tool-btn" id="pdfZoomIn" aria-label="Zoom in">+</button>' +
-        '</div>' +
+        '<span id="hoMatchStatus" class="sv-ho-status muted small" aria-live="polite"></span>' +
       '</div>' +
-      '<div id="pdfBanner" class="sv-pdf-banner" hidden></div>' +
-      '<div id="pdfBody" class="sv-pdf-body" tabindex="0"></div>';
+      '<div id="hoBanner" class="sv-ho-banner" hidden></div>' +
+      '<div id="hoBody" class="sv-ho-body" tabindex="0"></div>';
     document.body.appendChild(dlg);
-    pdfModal = dlg;
+    hoModal = dlg;
 
-    byId('pdfCloseBtn').onclick = function () { dlg.close(); };
+    byId('hoBackBtn').onclick = byId('hoCloseBtn').onclick = function () { dlg.close(); };
     dlg.addEventListener('click', function (e) { if (e.target === dlg) dlg.close(); });
     dlg.addEventListener('close', function () {
-      if (pdfState.lastTrigger && document.contains(pdfState.lastTrigger)) pdfState.lastTrigger.focus();
+      window.scrollTo(0, hoState.scrollY || 0);
+      if (hoState.lastTrigger && document.contains(hoState.lastTrigger)) hoState.lastTrigger.focus({ preventScroll: true });
     });
-    byId('pdfPrevHit').onclick = function () { stepPdfMatch(-1); };
-    byId('pdfNextHit').onclick = function () { stepPdfMatch(1); };
-    byId('pdfZoomOut').onclick = function () { zoomPdf(-0.15); };
-    byId('pdfZoomIn').onclick = function () { zoomPdf(0.15); };
-    var findTimer = null;
-    byId('pdfFindInput').oninput = function () {
-      clearTimeout(findTimer);
+    byId('hoPrevHit').onclick = function () { stepHandoutMatch(-1); };
+    byId('hoNextHit').onclick = function () { stepHandoutMatch(1); };
+    var timer = null;
+    byId('hoFindInput').oninput = function () {
+      clearTimeout(timer);
       var val = this.value;
-      findTimer = setTimeout(function () { runManualPdfSearch(val); }, 180);
+      timer = setTimeout(function () { searchHandoutText(val); }, 120);
     };
-    byId('pdfFindInput').onkeydown = function (e) {
+    byId('hoFindInput').onkeydown = function (e) {
       if (e.key === 'Enter') {
         e.preventDefault();
-        if (pdfState.currentMatches.length) stepPdfMatch(e.shiftKey ? -1 : 1);
-        else runManualPdfSearch(this.value);
+        if (hoState.matches.length) stepHandoutMatch(e.shiftKey ? -1 : 1);
+        else searchHandoutText(this.value);
       }
     };
     return dlg;
   }
-  function setPdfStatus(text) {
-    var el = byId('pdfMatchStatus');
+  function setHoStatus(text) {
+    var el = byId('hoMatchStatus');
     if (el) el.textContent = text || '';
   }
-  function setPdfBanner(html) {
-    var b = byId('pdfBanner');
+  function setHoBanner(html) {
+    var b = byId('hoBanner');
     if (!b) return;
     if (!html) { b.hidden = true; b.innerHTML = ''; }
     else { b.hidden = false; b.innerHTML = html; }
   }
-  function updateMatchButtons() {
-    var n = pdfState.currentMatches.length;
-    byId('pdfPrevHit').disabled = n < 2;
-    byId('pdfNextHit').disabled = n < 2;
+  function updateHoButtons() {
+    var n = hoState.matches.length;
+    byId('hoPrevHit').disabled = n < 2;
+    byId('hoNextHit').disabled = n < 2;
   }
-  function activateMatch(index) {
-    var matches = pdfState.currentMatches;
+  function scrollHoElement(el, center, instant) {
+    var body = byId('hoBody');
+    if (!body || !el) return;
+    var bRect = body.getBoundingClientRect(), eRect = el.getBoundingClientRect();
+    var top = Math.max(0, body.scrollTop + (eRect.top - bRect.top) - (center ? Math.max(0, (body.clientHeight - eRect.height) / 2) : 12));
+    if (instant) body.scrollTop = top;
+    else body.scrollTo({ top: top, behavior: 'smooth' });
+  }
+  function activateHandoutMatch(idx, statusLabel, instant) {
+    var matches = hoState.matches;
     if (!matches.length) return;
-    pdfState.activeMatchIdx = (index + matches.length) % matches.length;
-    matches.forEach(function (group, idx) {
-      group.marks.forEach(function (m) { m.classList.toggle('active', idx === pdfState.activeMatchIdx); });
-    });
-    var active = matches[pdfState.activeMatchIdx];
-    if (active && active.marks[0]) {
-      active.marks[0].scrollIntoView({ block: 'center', behavior: 'smooth' });
-      byId('pdfPageInfo').textContent = 'Page ' + active.page + ' / ' + pdfState.numPages;
-    }
-    setPdfStatus(matches.length > 1 ? 'Match ' + (pdfState.activeMatchIdx + 1) + ' of ' + matches.length : 'Highlighted on p. ' + active.page);
-    updateMatchButtons();
+    hoState.activeIdx = (idx + matches.length) % matches.length;
+    matches.forEach(function (m, i) { m.classList.toggle('active', i === hoState.activeIdx); });
+    var target = matches[hoState.activeIdx];
+    scrollHoElement(target, true, instant);
+    setHoStatus(statusLabel || (matches.length > 1 ? 'Match ' + (hoState.activeIdx + 1) + ' of ' + matches.length : 'Highlighted'));
+    updateHoButtons();
   }
-  function stepPdfMatch(delta) {
-    if (!pdfState.currentMatches.length) return;
-    var next = (pdfState.activeMatchIdx + delta + pdfState.currentMatches.length) % pdfState.currentMatches.length;
-    var target = pdfState.currentMatches[next];
-    if (target && !target.marks && target.slot) {
-      renderPdfSlot(target.slot).then(function () {
-        if (pdfState.activeQuery) highlightManualOnSlot(target.slot, pdfState.activeQuery);
-        activateMatch(next);
-      });
+  function stepHandoutMatch(delta) {
+    if (!hoState.matches.length) return;
+    activateHandoutMatch(hoState.activeIdx + delta);
+  }
+  function highlightQuestionInHandout(docEl, q, preferredPage) {
+    clearHandoutMarks(docEl);
+    hoState.matches = [];
+    hoState.activeIdx = 0;
+    updateHoButtons();
+    setHoBanner('');
+    var elems = Array.prototype.slice.call(docEl.querySelectorAll('h3, p, td, th'));
+    if (!q) {
+      var pEl = docEl.querySelector('[data-page="' + preferredPage + '"]');
+      if (pEl) scrollHoElement(pEl, false, true);
+      setHoStatus('Page ' + preferredPage);
       return;
     }
-    activateMatch(next);
-  }
-  async function renderPdfSlot(slot) {
-    if (!pdfState.doc || slot.rendered) return;
-    if (slot.rendering) return slot.rendering;
-    var myGen = pdfState.gen;
-    slot.rendering = (async function () {
-      var lib = await loadPdfJs();
-      var page = await pdfState.doc.getPage(slot.num);
-      if (myGen !== pdfState.gen) return;
-      var viewport = page.getViewport({ scale: pdfState.scale });
-      var w = Math.floor(viewport.width), h = Math.floor(viewport.height);
-      slot.wrap.style.width = w + 'px';
-      slot.wrap.style.height = h + 'px';
-      slot.wrap.style.setProperty('--scale-factor', String(viewport.scale));
 
-      var dpr = Math.min(window.devicePixelRatio || 1, 2);
-      var canvas = slot.canvas;
-      canvas.width = Math.floor(viewport.width * dpr);
-      canvas.height = Math.floor(viewport.height * dpr);
-      canvas.style.width = w + 'px';
-      canvas.style.height = h + 'px';
-      var ctx = canvas.getContext('2d', { alpha: false });
-      await page.render({ canvasContext: ctx, viewport: viewport, transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : null }).promise;
-      if (myGen !== pdfState.gen) return;
+    var onPage = elems.filter(function (el) { return elemPage(el) === preferredPage; });
+    var nearPage = elems.filter(function (el) { return Math.abs(elemPage(el) - preferredPage) <= 1; });
+    var buckets = [onPage, nearPage, elems];
+    var sets = questionSearchSets(q);
+    var matchedElems = [];
 
-      slot.textLayerDiv.innerHTML = '';
-      lib.setLayerDimensions(slot.textLayerDiv, viewport);
-      var tc = slot.textContent || (slot.textContent = await page.getTextContent());
-      if (myGen !== pdfState.gen) return;
-      if (!slot.clean) slot.clean = buildCleanIndexFromItems(tc.items);
-      var tl = new lib.TextLayer({ textContentSource: tc, container: slot.textLayerDiv, viewport: viewport });
-      await tl.render();
-      if (myGen !== pdfState.gen) return;
-      slot.divs = tl.textDivs;
-      slot.spanIdx = buildSpanIndex(slot.divs);
-      slot.rendered = true;
-      slot.wrap.classList.add('is-rendered');
-    })().finally(function () { slot.rendering = null; });
-    return slot.rendering;
-  }
-  async function highlightQuestionOnPdf(q, preferredPage) {
-    var myGen = pdfState.gen;
-    pdfState.slots.forEach(clearPageMarks);
-    pdfState.currentMatches = [];
-    pdfState.activeMatchIdx = 0;
-    updateMatchButtons();
-    if (!q) { setPdfStatus(''); return; }
-    var needlesList = questionNeedles(q);
-    if (!needlesList.length) { setPdfStatus(''); return; }
-
-    var ordered = [preferredPage];
-    for (var p = 1; p <= pdfState.numPages; p++) if (p !== preferredPage) ordered.push(p);
-
-    var foundPage = null, foundRanges = null, isEnumSet = false;
-    for (var i = 0; i < ordered.length; i++) {
-      var slot = pdfState.slots[ordered[i] - 1];
-      if (!slot) continue;
-      if (!slot.clean) {
-        var page = await pdfState.doc.getPage(slot.num);
-        if (myGen !== pdfState.gen) return;
-        slot.textContent = await page.getTextContent();
-        slot.clean = buildCleanIndexFromItems(slot.textContent.items);
-      }
-      for (var n = 0; n < needlesList.length; n++) {
-        var ns = needlesList[n];
-        var ranges = findRangesInClean(slot.clean, ns, ns.length > 1);
-        if (ranges.length) {
-          foundPage = slot.num;
-          foundRanges = ranges;
-          isEnumSet = ns.length > 1;
-          break;
+    for (var s = 0; s < sets.length && !matchedElems.length; s++) {
+      var set = sets[s];
+      for (var b = 0; b < buckets.length && !matchedElems.length; b++) {
+        var list = buckets[b], hits = [];
+        for (var i = 0; i < list.length; i++) {
+          var el = list[i], idx = buildElemIndex(el), ranges = [];
+          set.needles.forEach(function (needle) {
+            ranges = ranges.concat(findSubstrings(idx.clean, needle, true));
+          });
+          if (ranges.length) {
+            hits.push({ el: el, ranges: ranges });
+            if (!set.all) break;
+          }
         }
+        if (hits.length) matchedElems = hits;
       }
-      if (foundPage) break;
     }
-    if (myGen !== pdfState.gen) return;
-    if (!foundPage) {
-      setPdfStatus(q.img ? 'Figure on p. ' + preferredPage : 'Opened p. ' + preferredPage);
-      return;
-    }
-    var targetSlot = pdfState.slots[foundPage - 1];
-    await renderPdfSlot(targetSlot);
-    if (myGen !== pdfState.gen) return;
 
-    // Re-match directly against the rendered textLayer span index for exact offsets
-    var spanRanges = [];
-    for (var k = 0; k < needlesList.length; k++) {
-      var cand = findRangesInClean(targetSlot.spanIdx.clean, needlesList[k], needlesList[k].length > 1);
-      if (cand.length) { spanRanges = cand; break; }
+    var supp = qaSupplementNeedles(q);
+    var allMarks = [];
+    matchedElems.forEach(function (hit) {
+      var clean = buildElemIndex(hit.el).clean, extra = hit.ranges.slice();
+      supp.forEach(function (needle) {
+        extra = extra.concat(findSubstrings(clean, needle, true));
+      });
+      allMarks = allMarks.concat(applyMarksToElem(hit.el, extra));
+    });
+
+    if (q.img || !allMarks.length) {
+      setHoBanner('<span><strong>Page ' + q.p + (q.img ? ' (figure)' : '') + ':</strong> <mark class="sv-hl">' + esc(q.s) + '</mark></span>');
     }
-    if (!spanRanges.length) spanRanges = foundRanges;
-    var groups = wrapRangesInSlot(targetSlot, spanRanges);
-    if (isEnumSet && groups.length > 1) {
-      var combined = [];
-      groups.forEach(function (g) { combined = combined.concat(g); });
-      pdfState.currentMatches = [{ page: foundPage, marks: combined, slot: targetSlot }];
+    if (allMarks.length) {
+      hoState.matches = allMarks;
+      activateHandoutMatch(0, 'Highlighted · Page ' + (elemPage(matchedElems[0].el) || q.p), true);
     } else {
-      pdfState.currentMatches = groups.map(function (g) { return { page: foundPage, marks: g, slot: targetSlot }; });
-    }
-    if (pdfState.currentMatches.length) activateMatch(0);
-    else {
-      targetSlot.wrap.scrollIntoView({ block: 'start' });
-      setPdfStatus('Opened p. ' + foundPage);
+      var fallbackEl = onPage[0] || elems[0];
+      if (fallbackEl) scrollHoElement(fallbackEl, false, true);
+      setHoStatus('Page ' + q.p);
     }
   }
-  function highlightManualOnSlot(slot, needle) {
-    clearPageMarks(slot);
-    if (!slot.spanIdx) return [];
-    var ranges = findRangesInClean(slot.spanIdx.clean, [needle], true);
-    return wrapRangesInSlot(slot, ranges);
+  function searchHandoutText(rawQuery) {
+    var docEl = byId('hoBody') && byId('hoBody').querySelector('.sv-doc');
+    if (!docEl) return;
+    clearHandoutMarks(docEl);
+    hoState.matches = [];
+    hoState.activeIdx = 0;
+    updateHoButtons();
+    setHoBanner('');
+    var needle = squashHo(rawQuery);
+    if (needle.length < 2) { setHoStatus(''); return; }
+    var elems = docEl.querySelectorAll('h3, p, td, th'), marks = [];
+    Array.prototype.forEach.call(elems, function (el) {
+      var idx = buildElemIndex(el), ranges = findSubstrings(idx.clean, needle, true);
+      if (ranges.length) marks = marks.concat(applyMarksToElem(el, ranges));
+    });
+    hoState.matches = marks;
+    if (!marks.length) { setHoStatus('No matches'); return; }
+    activateHandoutMatch(0);
   }
-  async function runManualPdfSearch(rawQuery) {
-    var myGen = pdfState.gen;
-    var needle = squashPdf(rawQuery);
-    pdfState.activeQuery = needle;
-    pdfState.activeQuestion = null;
-    pdfState.slots.forEach(clearPageMarks);
-    pdfState.currentMatches = [];
-    pdfState.activeMatchIdx = 0;
-    updateMatchButtons();
-    if (needle.length < 2) { setPdfStatus(''); return; }
-
-    var allMatches = [];
-    for (var i = 0; i < pdfState.slots.length; i++) {
-      var slot = pdfState.slots[i];
-      if (!slot.clean) {
-        var page = await pdfState.doc.getPage(slot.num);
-        if (myGen !== pdfState.gen) return;
-        slot.textContent = await page.getTextContent();
-        slot.clean = buildCleanIndexFromItems(slot.textContent.items);
-      }
-      var ranges = findRangesInClean(slot.clean, [needle], true);
-      if (!ranges.length) continue;
-      if (slot.rendered) {
-        var groups = highlightManualOnSlot(slot, needle);
-        groups.forEach(function (g) { allMatches.push({ page: slot.num, marks: g, slot: slot }); });
-      } else {
-        ranges.forEach(function () { allMatches.push({ page: slot.num, marks: null, slot: slot }); });
-      }
-    }
-    if (myGen !== pdfState.gen) return;
-    pdfState.currentMatches = allMatches;
-    if (!allMatches.length) { setPdfStatus('No matches'); updateMatchButtons(); return; }
-    var first = allMatches[0];
-    if (!first.marks) {
-      await renderPdfSlot(first.slot);
-      if (myGen !== pdfState.gen) return;
-      var g0 = highlightManualOnSlot(first.slot, needle);
-      var samePage = allMatches.filter(function (m) { return m.page === first.page; });
-      g0.forEach(function (marks, idx) { if (samePage[idx]) samePage[idx].marks = marks; });
-    }
-    activateMatch(0);
-  }
-  async function zoomPdf(delta) {
-    if (!pdfState.doc) return;
-    var next = Math.max(0.55, Math.min(2.5, +(pdfState.scale + delta).toFixed(2)));
-    if (next === pdfState.scale) return;
-    pdfState.scale = next;
-    var curPage = Math.max(1, parseInt((byId('pdfPageInfo').textContent.match(/\d+/) || ['1'])[0], 10));
-    pdfState.gen++;
-    pdfState.slots.forEach(function (s) { s.rendered = false; s.rendering = null; s.divs = null; s.spanIdx = null; s.wrap.classList.remove('is-rendered'); });
-    var target = pdfState.slots[curPage - 1];
-    if (target) {
-      await renderPdfSlot(target);
-      target.wrap.scrollIntoView({ block: 'start' });
-    }
-    if (pdfState.activeQuestion) await highlightQuestionOnPdf(pdfState.activeQuestion, curPage);
-    else if (pdfState.activeQuery) await runManualPdfSearch(byId('pdfFindInput').value);
-  }
-  async function openPdfViewer(handoutId, pageNum, qid, triggerEl) {
+  function openHandoutViewer(handoutId, pageNum, qid, backLabel, triggerEl) {
     var h = BY_ID[handoutId];
     if (!h) return;
     var q = qid ? Q[qid] : null;
     var targetPage = Math.max(1, pageNum || (q ? q.p : 1));
-    var dlg = ensurePdfModal();
-    pdfState.lastTrigger = triggerEl || document.activeElement;
-    byId('pdfModalTitle').textContent = h.title;
-    byId('pdfModalMeta').textContent = groupName(h) + ' · ' + where(h);
-    var extUrl = encodeURI(h.file) + '#page=' + targetPage;
-    byId('pdfExternalLink').href = extUrl;
+    var dlg = ensureHandoutModal();
+    hoState.lastTrigger = triggerEl || document.activeElement;
+    hoState.scrollY = window.scrollY;
+    byId('hoModalTitle').textContent = h.title;
+    byId('hoModalMeta').textContent = groupName(h) + ' · ' + where(h) + ' · Page ' + targetPage;
+    byId('hoBackBtn').textContent = '← ' + (backLabel || 'Back');
+    byId('hoFindInput').value = '';
+
+    var body = byId('hoBody');
+    if (hoState.handoutId !== h.id) {
+      hoState.handoutId = h.id;
+      body.innerHTML = '<article class="sv-doc">' + blocksHtml(h) + '</article>';
+    }
     if (!dlg.open) dlg.showModal();
-
-    // Same handout already loaded: reuse without re-fetching or opening anything new
-    if (pdfState.handoutId === h.id && pdfState.doc) {
-      pdfState.gen++;
-      pdfState.activeQuestion = q;
-      pdfState.activeQuery = '';
-      byId('pdfFindInput').value = '';
-      setPdfBanner('');
-      targetPage = Math.min(targetPage, pdfState.numPages);
-      var reuseBody = byId('pdfBody');
-      var reusePage = await pdfState.doc.getPage(targetPage);
-      var reuseBaseVp = reusePage.getViewport({ scale: 1 });
-      var reusePad = window.innerWidth < 600 ? 18 : 28;
-      var reuseAvailW = Math.max(240, Math.min(reuseBody.clientWidth || 720, window.innerWidth) - reusePad);
-      var reuseFit = Math.max(0.4, Math.min(1.45, +(reuseAvailW / reuseBaseVp.width).toFixed(2)));
-      if (Math.abs(reuseFit - pdfState.scale) > 0.08) {
-        pdfState.scale = reuseFit;
-        var fitVp = reusePage.getViewport({ scale: reuseFit });
-        var fitW = Math.floor(fitVp.width), fitH = Math.floor(fitVp.height);
-        pdfState.slots.forEach(function (s) {
-          s.rendered = false; s.rendering = null; s.divs = null; s.spanIdx = null;
-          s.wrap.classList.remove('is-rendered');
-          s.wrap.style.width = fitW + 'px';
-          s.wrap.style.height = fitH + 'px';
-        });
-      }
-      byId('pdfPageInfo').textContent = 'Page ' + targetPage + ' / ' + pdfState.numPages;
-      var existingSlot = pdfState.slots[targetPage - 1];
-      if (existingSlot) {
-        existingSlot.wrap.scrollIntoView({ block: 'start' });
-        await renderPdfSlot(existingSlot);
-        await highlightQuestionOnPdf(q, targetPage);
-      }
-      return;
-    }
-
-    var myGen = ++pdfState.gen;
-    if (pdfState.observer) { pdfState.observer.disconnect(); pdfState.observer = null; }
-    if (pdfState.loadingTask) { try { pdfState.loadingTask.destroy(); } catch (e) {} pdfState.loadingTask = null; }
-    pdfState.doc = null;
-    pdfState.handoutId = h.id;
-    pdfState.slots = [];
-    pdfState.currentMatches = [];
-    pdfState.activeQuestion = q;
-    pdfState.activeQuery = '';
-    byId('pdfFindInput').value = '';
-    setPdfBanner('');
-    updateMatchButtons();
-    byId('pdfPageInfo').textContent = 'Loading…';
-    setPdfStatus('');
-
-    var body = byId('pdfBody');
-    if (location.protocol === 'file:') {
-      setPdfBanner('<span>Running from a local file: open via <code>python3 -m http.server 8080</code> for in-PDF text highlighting.</span>' + (q ? '<span class="sv-pdf-quote">' + esc(q.s) + '</span>' : ''));
-      body.innerHTML = '<iframe class="sv-pdf-frame" title="' + esc(h.title) + '" src="' + esc(extUrl) + '"></iframe>';
-      byId('pdfPageInfo').textContent = 'Page ' + targetPage;
-      return;
-    }
-
-    body.innerHTML = '<div class="sv-pdf-loading muted">Loading PDF…</div>';
-    try {
-      var lib = await loadPdfJs();
-      if (myGen !== pdfState.gen) return;
-      var task = lib.getDocument({
-        url: encodeURI(h.file),
-        standardFontDataUrl: new URL('vendor/pdfjs/standard_fonts/', location.href).href,
-        verbosity: 0
-      });
-      pdfState.loadingTask = task;
-      var doc = await task.promise;
-      if (myGen !== pdfState.gen) { try { task.destroy(); } catch (e) {} return; }
-      pdfState.doc = doc;
-      pdfState.numPages = doc.numPages;
-      targetPage = Math.min(targetPage, doc.numPages);
-
-      var firstPage = await doc.getPage(targetPage);
-      if (myGen !== pdfState.gen) return;
-      var baseVp = firstPage.getViewport({ scale: 1 });
-      var pad = window.innerWidth < 600 ? 18 : 28;
-      var availW = Math.max(240, Math.min(body.clientWidth || 720, window.innerWidth) - pad);
-      pdfState.scale = Math.max(0.4, Math.min(1.45, +(availW / baseVp.width).toFixed(2)));
-      var initVp = firstPage.getViewport({ scale: pdfState.scale });
-      var initW = Math.floor(initVp.width), initH = Math.floor(initVp.height);
-
-      var pagesHost = document.createElement('div');
-      pagesHost.className = 'sv-pdf-pages';
-      body.innerHTML = '';
-      body.appendChild(pagesHost);
-
-      for (var p = 1; p <= doc.numPages; p++) {
-        var wrap = document.createElement('div');
-        wrap.className = 'sv-pdf-page';
-        wrap.setAttribute('data-pdf-page-num', String(p));
-        wrap.style.width = initW + 'px';
-        wrap.style.height = initH + 'px';
-        var canvas = document.createElement('canvas');
-        var tlDiv = document.createElement('div');
-        tlDiv.className = 'textLayer';
-        wrap.appendChild(canvas);
-        wrap.appendChild(tlDiv);
-        pagesHost.appendChild(wrap);
-        pdfState.slots.push({ num: p, wrap: wrap, canvas: canvas, textLayerDiv: tlDiv, rendered: false, rendering: null, textContent: null, clean: '', divs: null, spanIdx: null });
-      }
-
-      var targetSlot = pdfState.slots[targetPage - 1];
-      byId('pdfPageInfo').textContent = 'Page ' + targetPage + ' / ' + doc.numPages;
-      targetSlot.wrap.scrollIntoView({ block: 'start' });
-
-      pdfState.observer = new IntersectionObserver(function (entries) {
-        entries.forEach(function (en) {
-          if (!en.isIntersecting) return;
-          var pNum = +en.target.getAttribute('data-pdf-page-num');
-          var s = pdfState.slots[pNum - 1];
-          if (s) renderPdfSlot(s).then(function () {
-            if (pdfState.activeQuery && s.rendered) highlightManualOnSlot(s, pdfState.activeQuery);
-          });
-          if (en.intersectionRatio > 0.35) byId('pdfPageInfo').textContent = 'Page ' + pNum + ' / ' + pdfState.numPages;
-        });
-      }, { root: body, rootMargin: '350px 0px', threshold: [0.05, 0.4] });
-      pdfState.slots.forEach(function (s) { pdfState.observer.observe(s.wrap); });
-
-      await renderPdfSlot(targetSlot);
-      if (myGen !== pdfState.gen) return;
-      await highlightQuestionOnPdf(q, targetPage);
-    } catch (err) {
-      if (myGen !== pdfState.gen) return;
-      pdfState.handoutId = null;
-      pdfState.doc = null;
-      byId('pdfPageInfo').textContent = '';
-      body.innerHTML = '<div class="empty-state"><p class="muted">Could not load the PDF file here (local <code>handouts/</code> files may be missing on a published site).</p>' +
-        '<div class="btn-row"><button type="button" class="btn btn-primary" id="pdfReadFallback">Read extracted handout</button></div></div>';
-      byId('pdfReadFallback').onclick = function () { dlg.close(); go('#/read/' + h.id); };
-    }
+    highlightQuestionInHandout(body.querySelector('.sv-doc'), q, targetPage);
   }
 
   document.addEventListener('click', function (e) {
-    var pdfBtn = e.target.closest && e.target.closest('[data-open-pdf]');
-    if (pdfBtn) {
-      openPdfViewer(pdfBtn.getAttribute('data-open-pdf'), +pdfBtn.getAttribute('data-pdf-page') || 1, pdfBtn.getAttribute('data-pdf-qid') || '', pdfBtn);
+    var hoBtn = e.target.closest && e.target.closest('[data-open-handout]');
+    if (hoBtn) {
+      openHandoutViewer(
+        hoBtn.getAttribute('data-open-handout'),
+        +hoBtn.getAttribute('data-ho-page') || 1,
+        hoBtn.getAttribute('data-ho-qid') || '',
+        hoBtn.getAttribute('data-ho-back') || 'Back',
+        hoBtn
+      );
       return;
     }
     if (!e.target.closest || !e.target.closest('[data-theme-toggle]')) return;
