@@ -213,7 +213,7 @@
       h += '<div class="btn-row"><button type="button" class="btn btn-primary" data-exam>Take exam (' + questions.length + ')</button></div></header>';
 
       list.forEach(function (x) {
-        h += '<section class="sv-group" id="g-' + x.id + '"><h2 class="section-title">' + esc(x.title) + '</h2><p class="rv-sub">' + esc(where(x)) + ' · <a href="#/read/' + x.id + '">Read handout</a> · <a href="' + encodeURI(x.file) + '" target="_blank" rel="noopener">Open PDF</a></p><ol class="rv-list">' +
+        h += '<section class="sv-group" id="g-' + x.id + '"><h2 class="section-title">' + esc(x.title) + '</h2><p class="rv-sub">' + esc(where(x)) + ' · <a href="#/read/' + x.id + '">Read handout</a> · ' + pdfBtnHtml(x.id, 1, '') + '</p><ol class="rv-list">' +
           x.questions.map(function (q) {
             var p = progress[q.id] || {};
             return '<li class="rv-q" data-qid="' + q.id + '"><div class="rv-lead"><span class="rv-num">' + (++n) + '.</span><div class="rv-reply">' +
@@ -271,7 +271,7 @@
   function reader(id) {
     var x = BY_ID[id];
     if (!x) return go('#/handouts');
-    root.innerHTML = '<div class="page page-review"><header class="rv-head"><div class="btn-row"><button type="button" class="btn btn-ghost btn-sm" id="readBack">‹ Back</button><a class="btn btn-ghost btn-sm" href="' + encodeURI(x.file) + '" target="_blank" rel="noopener">Open PDF</a></div>' +
+    root.innerHTML = '<div class="page page-review"><header class="rv-head"><div class="btn-row"><button type="button" class="btn btn-ghost btn-sm" id="readBack">‹ Back</button>' + pdfBtnHtml(x.id, 1, '', 'btn btn-ghost btn-sm') + '</div>' +
       '<h1 class="rv-cat">' + esc(x.title) + '</h1><p class="rv-sub">' + esc(groupName(x) + ' · ' + where(x)) + '</p></header><article class="panel sv-doc">' + x.blocks.map(function (b) {
         if (b.t === 't') return tableHtml(b.r, b.n);
         return b.t === 'h' ? '<h3>' + esc(b.x) + '</h3>' : '<p' + (b.t === 'b' ? ' class="l' + b.l + '"' : '') + '>' + esc(b.x) + '</p>';
@@ -395,6 +395,48 @@
     var hit = q.a.map(function (a) { return given.some(function (g) { return names(a).indexOf(g) !== -1; }); });
     return { hit: hit, correct: hit.every(Boolean) };
   }
+  function pdfBtnHtml(handoutId, page, qid, extraClass, labelText) {
+    return '<button type="button" class="' + (extraClass || 'sv-pdf-link') + '" data-open-pdf="' + esc(handoutId) + '" data-pdf-page="' + (page || 1) + '"' +
+      (qid ? ' data-pdf-qid="' + esc(qid) + '"' : '') + '>' + esc(labelText || 'Open PDF') + '</button>';
+  }
+  function mcChoicesHtml(choices, correctId, pickedId, answered, interactive) {
+    return '<div class="choices"' + (interactive ? ' role="radiogroup" aria-label="Answer choices"' : '') + '>' + choices.map(function (id, i) {
+      var o = Q[id], cls = 'choice', tag = '';
+      if (answered) {
+        if (id === correctId) {
+          cls += ' correct';
+          tag = '<span class="choice-mark ok" aria-hidden="true">✓</span><span class="visually-hidden"> (correct answer)</span>';
+        } else if (pickedId && id === pickedId) {
+          cls += ' wrong';
+          tag = '<span class="choice-mark bad" aria-hidden="true">✕</span><span class="visually-hidden"> (your wrong answer)</span>';
+        } else {
+          cls += ' dim';
+        }
+      } else if (pickedId === id) {
+        cls += ' selected';
+      }
+      var body = '<span class="choice-letter">' + LETTERS[i] + '</span><span class="choice-text">' + esc(listText(o)) + '</span>' + tag;
+      if (!interactive) return '<div class="' + cls + '">' + body + '</div>';
+      return '<button type="button" class="' + cls + '" role="radio" aria-checked="' + (pickedId === id) + '"' + (answered ? ' aria-disabled="true"' : '') + ' data-choice="' + id + '">' + body + '</button>';
+    }).join('') + '</div>';
+  }
+  function wrongChoicesHtml(choices, correctId, pickedId, currentHandoutId) {
+    var others = [];
+    choices.forEach(function (id, i) {
+      if (id !== correctId && Q[id]) others.push({ letter: LETTERS[i], q: Q[id], picked: !!(pickedId && id === pickedId) });
+    });
+    if (!others.length) return '';
+    return '<div class="sv-wrong-block"><p class="sv-wrong-label">Other choices</p><ul class="sv-wrong-list" role="list">' +
+      others.map(function (entry) {
+        var o = entry.q;
+        return '<li class="sv-wrong-item' + (entry.picked ? ' is-picked' : '') + '">' +
+          '<div class="sv-wrong-head"><span class="sv-wrong-letter">' + entry.letter + '</span><span class="sv-wrong-term">' + esc(listText(o)) + '</span>' +
+          (entry.picked ? '<span class="choice-tag bad">Your answer</span>' : '') + '</div>' +
+          '<p class="sv-wrong-q">' + esc(o.q) + '</p>' +
+          (currentHandoutId && o.h && o.h.id !== currentHandoutId ? '<p class="muted small sv-wrong-from">From: ' + esc(o.h.title) + '</p>' : '') +
+          '</li>';
+      }).join('') + '</ul></div>';
+  }
   function explain(item, q) {
     var h = '<div class="explain-body"><p><strong>From the handout, page ' + q.p + (q.img ? ' (a figure — check the PDF)' : '') + ':</strong></p><p class="sv-source">' + esc(q.s.replace(/ • /g, '\n• ')) + '</p>';
     if (q.k === 'term') {
@@ -402,7 +444,7 @@
       var near = others.filter(function (o) { return o.g === q.g; })[0] || others[0];
       if (near && !q.w && !near.w) h += '<p class="muted small"><strong>Not to be confused with ' + esc(near.a) + ':</strong> ' + esc(near.q.replace(/_____/g, near.a)) + '</p>';
     }
-    return h + '<p class="muted small">' + esc(q.h.title + ' · ' + where(q.h)) + ' · <a href="' + encodeURI(q.h.file) + '#page=' + q.p + '" target="_blank" rel="noopener">Open PDF</a></p></div>';
+    return h + '<p class="muted small">' + esc(q.h.title + ' · ' + where(q.h)) + ' · ' + pdfBtnHtml(q.h.id, q.p, q.id) + '</p></div>';
   }
 
   function quizView() {
@@ -423,13 +465,7 @@
         '<div class="ex-question">' + (q.k === 'enum' ? (item.type === 'mc' ? '<p class="muted small">Which choice is the correct list?</p>' : '') : '<p class="muted small">' + (q.w ? (item.type === 'mc' ? 'Choose the answer from the handout.' : 'Type the answer from the handout.') : item.type === 'mc' ? 'Which term does the handout describe?' : 'Identification: type the term the handout describes.') + '</p>') + '<p class="question-text">' + esc(q.q) + '</p></div>';
 
       if (item.type === 'mc') {
-        h += '<div class="choices" role="radiogroup" aria-label="Answer choices">' + item.choices.map(function (id, i) {
-          var cls = 'choice';
-          if (ans) cls += id === q.id ? ' correct' : id === ans.v ? ' wrong' : ' dim';
-          else if (picked === id) cls += ' selected';
-          return '<button type="button" class="' + cls + '" role="radio" aria-checked="' + (ans ? ans.v === id : picked === id) + '" data-choice="' + id + '"><span class="choice-letter">' + LETTERS[i] + '</span><span class="choice-text">' + esc(listText(Q[id])) + '</span>' +
-            (ans && id === q.id ? '<span class="choice-tag ok">✓ Correct answer</span>' : '') + '</button>';
-        }).join('') + '</div>';
+        h += mcChoicesHtml(item.choices, q.id, ans ? ans.v : picked, !!ans, true);
       } else if (item.type === 'ident') {
         h += '<input type="text" class="sv-input" id="exText" aria-label="Your answer" autocomplete="off" spellcheck="false" placeholder="Type your answer" value="' + esc(ans ? ans.v : draft) + '"' + (ans ? ' readonly' : '') + '>';
       } else {
@@ -438,13 +474,19 @@
 
       if (ans) {
         h += '<div class="feedback ' + (ans.ok ? 'ok' : 'bad') + '" role="status"><div class="feedback-head">' + (ans.ok ? '✓ Correct' : '✕ Incorrect') + '</div>';
-        if (item.type === 'ident') h += '<p>Answer: <strong>' + esc(q.a) + '</strong></p>';
-        if (item.type === 'enum') {
-          var g = gradeEnum(q, ans.v);
-          h += '<ul class="plain-list">' + q.a.map(function (a, i) { return '<li>' + (g.hit[i] ? '✓ ' : '✕ ') + esc(a) + '</li>'; }).join('') + '</ul>';
+        if (item.type === 'mc' && !ans.ok) {
+          h += wrongChoicesHtml(item.choices, q.id, ans.v, q.h.id) +
+            '<div class="muted small sv-feedback-meta"><span>' + esc(q.h.title + ' · ' + where(q.h)) + ' · Page ' + q.p + (q.img ? ' (figure)' : '') + '</span>' + pdfBtnHtml(q.h.id, q.p, q.id) + '</div>';
+        } else {
+          if (item.type === 'ident') h += '<p>Answer: <strong>' + esc(q.a) + '</strong></p>';
+          if (item.type === 'enum') {
+            var g = gradeEnum(q, ans.v);
+            h += '<ul class="plain-list">' + q.a.map(function (a, i) { return '<li>' + (g.hit[i] ? '✓ ' : '✕ ') + esc(a) + '</li>'; }).join('') + '</ul>';
+          }
+          if (!ans.ok && item.type !== 'mc') h += '<button type="button" class="btn btn-ghost btn-sm" id="exOverride">My answer was right</button>';
+          h += explain(item, q);
         }
-        if (!ans.ok && item.type !== 'mc') h += '<button type="button" class="btn btn-ghost btn-sm" id="exOverride">My answer was right</button>';
-        h += explain(item, q) + '</div>';
+        h += '</div>';
       }
       h += '</article><div class="ex-actions"><button type="button" class="btn btn-ghost" id="exPrev"' + (quiz.current ? '' : ' disabled') + '>← Previous</button>';
       if (!ans) h += '<button type="button" class="btn btn-ghost" id="exSkip"' + (quiz.current < n - 1 ? '' : ' disabled') + '>Skip</button><button type="button" class="btn btn-primary ex-go" id="exAnswer">Answer</button>';
@@ -477,7 +519,11 @@
     function finish() {
       var left = n - Object.keys(quiz.answers).length;
       if (left && !window.confirm(left + ' question' + (left === 1 ? ' is' : 's are') + ' unanswered. Finish anyway?')) return;
-      var rows = quiz.items.map(function (it, i) { return { id: it.id, ok: !!(quiz.answers[i] && quiz.answers[i].ok), done: !!quiz.answers[i], v: quiz.answers[i] ? quiz.answers[i].v : '', type: it.type }; });
+      var rows = quiz.items.map(function (it, i) {
+        var row = { id: it.id, ok: !!(quiz.answers[i] && quiz.answers[i].ok), done: !!quiz.answers[i], v: quiz.answers[i] ? quiz.answers[i].v : '', type: it.type };
+        if (!row.ok && it.choices) row.choices = it.choices;
+        return row;
+      });
       var result = { id: String(Date.now()), at: Date.now(), label: quiz.label, total: n, correct: rows.filter(function (r) { return r.ok; }).length, rows: rows };
       var history = load('history', []);
       history.unshift(result);
@@ -502,6 +548,7 @@
       if ((el = byId('exFinish'))) el.onclick = finish;
       byId('exSubmit').onclick = finish;
       document.onkeydown = function (e) {
+        if (pdfModal && pdfModal.open) return;
         var typing = e.target.closest && e.target.closest('input, textarea, select');
         if (e.key === 'Enter' && !(e.target.closest && e.target.closest('textarea, button, a'))) {
           e.preventDefault();
@@ -521,19 +568,34 @@
   function resultView(id) {
     var r = load('history', []).filter(function (x) { return x.id === id; })[0];
     if (!r) return go('#/history');
-    var wrong = r.rows.filter(function (x) { return !x.ok && Q[x.id]; });
+    var wrong = r.rows.map(function (x, i) { return { row: x, num: i + 1 }; }).filter(function (entry) { return !entry.row.ok && Q[entry.row.id]; });
     var h = '<div class="page narrow">' + head('Exam result', pct(r.correct, r.total) + '%', r.label + ' · ' + r.correct + ' of ' + r.total + ' correct · ' + new Date(r.at).toLocaleString());
     h += '<div class="btn-row">' + (wrong.length ? '<button type="button" class="btn btn-primary" id="retry">Retake ' + wrong.length + ' missed</button>' : '') + '<a class="btn btn-ghost" href="#/quiz/setup">New exam</a></div>';
     h += wrong.length ? '<h2 class="section-title">Missed or unanswered</h2>' : '<div class="notice notice-info">Perfect score.</div>';
-    wrong.forEach(function (x) {
-      var q = Q[x.id];
-      var yours = !x.done ? 'Not answered' : x.type === 'mc' ? (Q[x.v] ? listText(Q[x.v]) : x.v) : x.v;
-      h += '<article class="panel"><p class="question-text">' + esc(q.q) + '</p><p>Answer: <strong>' + esc([].concat(q.a).join(', ')) + '</strong></p><p class="muted">Yours: ' + esc(yours) + '</p><details class="explain"><summary>Explanation</summary>' + explain({}, q) + '</details></article>';
+    wrong.forEach(function (entry) {
+      var x = entry.row, q = Q[x.id];
+      var meta = '<div class="ex-meta"><span class="ex-num">Q' + entry.num + '.</span><span class="tag">' + esc(q.h.subject) + '</span><span class="tag tag-cat">' + esc(q.h.title) + '</span><span class="term-chip">' + esc(q.h.term) + '</span>' +
+        (!x.done ? '<span class="tag tag-warn">Not answered</span>' : '') + '</div>';
+      if (x.type === 'mc' && x.choices && x.choices.every(function (cid) { return !!Q[cid]; })) {
+        h += '<article class="panel sv-result-card">' + meta + '<p class="question-text">' + esc(q.q) + '</p>' +
+          mcChoicesHtml(x.choices, q.id, x.done ? x.v : null, true, false) +
+          wrongChoicesHtml(x.choices, q.id, x.done ? x.v : null, q.h.id) +
+          '<div class="muted small sv-feedback-meta"><span>' + esc(q.h.title + ' · ' + where(q.h)) + ' · Page ' + q.p + (q.img ? ' (figure)' : '') + '</span>' + pdfBtnHtml(q.h.id, q.p, q.id) + '</div></article>';
+      } else if (x.type === 'mc') {
+        var pickedQ = x.done && Q[x.v];
+        h += '<article class="panel sv-result-card">' + meta + '<p class="question-text">' + esc(q.q) + '</p>' +
+          '<div class="choice correct"><span class="choice-letter">✓</span><span class="choice-text">' + esc(listText(q)) + '</span><span class="visually-hidden"> (correct answer)</span></div>' +
+          (pickedQ ? '<ul class="sv-wrong-list" role="list"><li class="sv-wrong-item is-picked"><div class="sv-wrong-head"><span class="sv-wrong-letter">✕</span><span class="sv-wrong-term">' + esc(listText(pickedQ)) + '</span><span class="choice-tag bad">Your answer</span></div><p class="sv-wrong-q">' + esc(pickedQ.q) + '</p></li></ul>' : '') +
+          '<div class="muted small sv-feedback-meta"><span>' + esc(q.h.title + ' · ' + where(q.h)) + ' · Page ' + q.p + (q.img ? ' (figure)' : '') + '</span>' + pdfBtnHtml(q.h.id, q.p, q.id) + '</div></article>';
+      } else {
+        var yours = !x.done ? 'Not answered' : x.v;
+        h += '<article class="panel sv-result-card">' + meta + '<p class="question-text">' + esc(q.q) + '</p><p>Answer: <strong>' + esc([].concat(q.a).join(', ')) + '</strong></p><p class="muted">Yours: ' + esc(yours) + '</p><details class="explain"><summary>Explanation</summary>' + explain({}, q) + '</details></article>';
+      }
     });
     root.innerHTML = h + '</div>';
     var b = byId('retry');
     if (b) b.onclick = function () {
-      startQuiz(shuffle(wrong.map(function (x) { return makeItem(Q[x.id], x.type !== 'mc'); })), 'Retake: ' + r.label);
+      startQuiz(shuffle(wrong.map(function (entry) { return makeItem(Q[entry.row.id], entry.row.type !== 'mc'); })), 'Retake: ' + r.label);
     };
   }
   function historyView() {
@@ -586,7 +648,588 @@
   menuBtn.onclick = function () { menu(mobileNav.hidden); };
   byId('menuClose').onclick = backdrop.onclick = function () { menu(false); };
 
+  // ------------------------------------------------------------ in-app PDF viewer (zero new tabs, reuses open handout, auto-highlights)
+  var pdfModal = null, pdfLibPromise = null;
+  var pdfState = {
+    handoutId: null,
+    doc: null,
+    loadingTask: null,
+    numPages: 0,
+    scale: 1,
+    slots: [],
+    observer: null,
+    gen: 0,
+    lastTrigger: null,
+    currentMatches: [],
+    activeMatchIdx: 0,
+    activeQuestion: null,
+    activeQuery: '',
+    renderGen: 0
+  };
+
+  function squashPdf(s) {
+    return String(s || '').normalize('NFKC').toLowerCase().replace(/[^a-z0-9]/g, '');
+  }
+  function loadPdfJs() {
+    if (!pdfLibPromise) {
+      pdfLibPromise = import('./vendor/pdfjs/pdf.min.mjs').then(function (lib) {
+        lib.GlobalWorkerOptions.workerSrc = new URL('vendor/pdfjs/pdf.worker.min.mjs', location.href).href;
+        return lib;
+      });
+    }
+    return pdfLibPromise;
+  }
+  function buildCleanIndexFromItems(items) {
+    var clean = '';
+    for (var i = 0; i < items.length; i++) {
+      var str = (items[i].str || '').normalize('NFKC');
+      var nextStr = i + 1 < items.length ? (items[i + 1].str || '').normalize('NFKC').trimStart() : '';
+      if (str.endsWith('-') && /^[a-z]/.test(nextStr)) str = str.slice(0, -1);
+      for (var j = 0; j < str.length; j++) {
+        var ch = str[j].toLowerCase();
+        if (/[a-z0-9]/.test(ch)) clean += ch;
+      }
+    }
+    return clean;
+  }
+  function buildSpanIndex(divs) {
+    var clean = '', chars = [];
+    for (var s = 0; s < divs.length; s++) {
+      var div = divs[s];
+      if (div._orig === undefined) div._orig = div.textContent || '';
+      var raw = div._orig;
+      var nextRaw = '';
+      for (var k = s + 1; k < divs.length; k++) {
+        if (divs[k]._orig === undefined) divs[k]._orig = divs[k].textContent || '';
+        if (divs[k]._orig.trim()) { nextRaw = divs[k]._orig.trimStart(); break; }
+      }
+      var skipHyphen = raw.endsWith('-') && /^[a-z]/.test(nextRaw.normalize('NFKC'));
+      var limit = skipHyphen ? raw.length - 1 : raw.length;
+      for (var j = 0; j < limit; j++) {
+        var normCh = raw[j].normalize('NFKC').toLowerCase();
+        for (var m = 0; m < normCh.length; m++) {
+          var c = normCh[m];
+          if (/[a-z0-9]/.test(c)) {
+            clean += c;
+            chars.push({ spanIdx: s, start: j, end: j + 1 });
+          }
+        }
+      }
+    }
+    return { clean: clean, chars: chars };
+  }
+  function clearPageMarks(slot) {
+    if (!slot || !slot.divs) return;
+    for (var i = 0; i < slot.divs.length; i++) {
+      var d = slot.divs[i];
+      if (d._orig !== undefined && d._marked) {
+        d.textContent = d._orig;
+        d._marked = false;
+      }
+    }
+  }
+  function wrapRangesInSlot(slot, ranges) {
+    if (!ranges.length || !slot.spanIdx) return [];
+    var chars = slot.spanIdx.chars, divs = slot.divs;
+    var bySpan = {};
+    ranges.forEach(function (r, matchGroup) {
+      var perSpan = {};
+      for (var p = r.start; p < r.end; p++) {
+        var c = chars[p];
+        if (!c) continue;
+        if (!perSpan[c.spanIdx]) perSpan[c.spanIdx] = { start: c.start, end: c.end, group: matchGroup };
+        else {
+          if (c.start < perSpan[c.spanIdx].start) perSpan[c.spanIdx].start = c.start;
+          if (c.end > perSpan[c.spanIdx].end) perSpan[c.spanIdx].end = c.end;
+        }
+      }
+      Object.keys(perSpan).forEach(function (k) {
+        (bySpan[k] = bySpan[k] || []).push(perSpan[k]);
+      });
+    });
+    var groups = ranges.map(function () { return []; });
+    Object.keys(bySpan).forEach(function (key) {
+      var idx = +key, segs = bySpan[key].sort(function (a, b) { return a.start - b.start; }), span = divs[idx], raw = span && (span._orig || '');
+      if (!span || !segs.length) return;
+      span.textContent = '';
+      var cursor = 0;
+      segs.forEach(function (seg) {
+        var s = Math.max(cursor, seg.start), e = seg.end;
+        if (e <= s) return;
+        if (s > cursor) span.appendChild(document.createTextNode(raw.slice(cursor, s)));
+        var mark = document.createElement('mark');
+        mark.className = 'sv-pdf-hit';
+        mark.appendChild(document.createTextNode(raw.slice(s, e)));
+        span.appendChild(mark);
+        groups[seg.group].push(mark);
+        cursor = e;
+      });
+      if (cursor < raw.length) span.appendChild(document.createTextNode(raw.slice(cursor)));
+      span._marked = true;
+    });
+    return groups.filter(function (g) { return g.length > 0; });
+  }
+  function questionNeedles(q) {
+    if (!q) return [];
+    var out = [], src = String(q.s || '').replace(/•/g, ' ').trim();
+    var full = squashPdf(src);
+    if (full.length >= 12) out.push([full]);
+    var parts = src.split(/(?<=[.?!])\s+/).map(squashPdf).filter(function (x) { return x.length >= 12; });
+    parts.forEach(function (p) {
+      out.push([p]);
+      if (p.length > 45) out.push([p.slice(0, 45)], [p.slice(-45)]);
+    });
+    if (full.length > 40) out.push([full.slice(0, 40)], [full.slice(-40)]);
+    if (full.length > 26) out.push([full.slice(0, 26)]);
+    if (q.k === 'enum' && Array.isArray(q.a)) {
+      var enumNeedles = q.a.map(squashPdf).filter(function (x) { return x.length >= 4; });
+      if (enumNeedles.length) out.push(enumNeedles);
+    }
+    if (q.img) {
+      var about = q.q + ' ' + q.s;
+      var ref = about.match(/\b(figure|fig\.|table)\s*(\d+(?:\.\d+)?)/i);
+      if (ref) out.push([squashPdf((ref[1].toLowerCase().indexOf('fig') === 0 ? 'figure' : 'table') + ref[2])]);
+      var quoted = about.match(/[“"]([^”"]{6,60})[”"]/);
+      if (quoted) out.push([squashPdf(quoted[1])]);
+    }
+    if (full.length >= 4) out.push([full]);
+    if (q.k === 'term' && squashPdf(q.a).length >= 4) out.push([squashPdf(q.a)]);
+    return out;
+  }
+  function findRangesInClean(clean, needleSet, findAll) {
+    var ranges = [];
+    needleSet.forEach(function (needle) {
+      if (!needle) return;
+      var at = clean.indexOf(needle);
+      while (at !== -1) {
+        ranges.push({ start: at, end: at + needle.length });
+        if (!findAll) break;
+        at = clean.indexOf(needle, at + needle.length);
+      }
+    });
+    return ranges;
+  }
+  function ensurePdfModal() {
+    if (pdfModal) return pdfModal;
+    var dlg = document.createElement('dialog');
+    dlg.id = 'pdfModal';
+    dlg.className = 'sv-pdf-modal';
+    dlg.setAttribute('closedby', 'any');
+    dlg.setAttribute('aria-labelledby', 'pdfModalTitle');
+    dlg.innerHTML =
+      '<div class="sv-pdf-head">' +
+        '<div class="sv-pdf-title-wrap"><h2 id="pdfModalTitle" class="sv-pdf-title">Handout PDF</h2><p id="pdfModalMeta" class="sv-pdf-meta muted small"></p></div>' +
+        '<div class="sv-pdf-head-actions">' +
+          '<a id="pdfExternalLink" class="btn btn-ghost btn-sm" target="_blank" rel="noopener">Open in tab</a>' +
+          '<button type="button" class="btn btn-ghost btn-sm" id="pdfCloseBtn" aria-label="Close PDF viewer">Close</button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="sv-pdf-toolbar">' +
+        '<search class="sv-pdf-find"><label class="visually-hidden" for="pdfFindInput">Find in PDF</label>' +
+          '<input type="search" id="pdfFindInput" class="sv-pdf-find-input" placeholder="Find in PDF…" autocomplete="off">' +
+          '<button type="button" class="sv-pdf-tool-btn" id="pdfPrevHit" aria-label="Previous match" disabled>‹</button>' +
+          '<button type="button" class="sv-pdf-tool-btn" id="pdfNextHit" aria-label="Next match" disabled>›</button>' +
+        '</search>' +
+        '<span id="pdfMatchStatus" class="sv-pdf-status muted small" aria-live="polite"></span>' +
+        '<div class="sv-pdf-controls">' +
+          '<span id="pdfPageInfo" class="sv-pdf-page-info small num"></span>' +
+          '<button type="button" class="sv-pdf-tool-btn" id="pdfZoomOut" aria-label="Zoom out">−</button>' +
+          '<button type="button" class="sv-pdf-tool-btn" id="pdfZoomIn" aria-label="Zoom in">+</button>' +
+        '</div>' +
+      '</div>' +
+      '<div id="pdfBanner" class="sv-pdf-banner" hidden></div>' +
+      '<div id="pdfBody" class="sv-pdf-body" tabindex="0"></div>';
+    document.body.appendChild(dlg);
+    pdfModal = dlg;
+
+    byId('pdfCloseBtn').onclick = function () { dlg.close(); };
+    dlg.addEventListener('click', function (e) { if (e.target === dlg) dlg.close(); });
+    dlg.addEventListener('close', function () {
+      if (pdfState.lastTrigger && document.contains(pdfState.lastTrigger)) pdfState.lastTrigger.focus();
+    });
+    byId('pdfPrevHit').onclick = function () { stepPdfMatch(-1); };
+    byId('pdfNextHit').onclick = function () { stepPdfMatch(1); };
+    byId('pdfZoomOut').onclick = function () { zoomPdf(-0.15); };
+    byId('pdfZoomIn').onclick = function () { zoomPdf(0.15); };
+    var findTimer = null;
+    byId('pdfFindInput').oninput = function () {
+      clearTimeout(findTimer);
+      var val = this.value;
+      findTimer = setTimeout(function () { runManualPdfSearch(val); }, 180);
+    };
+    byId('pdfFindInput').onkeydown = function (e) {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        if (pdfState.currentMatches.length) stepPdfMatch(e.shiftKey ? -1 : 1);
+        else runManualPdfSearch(this.value);
+      }
+    };
+    return dlg;
+  }
+  function setPdfStatus(text) {
+    var el = byId('pdfMatchStatus');
+    if (el) el.textContent = text || '';
+  }
+  function setPdfBanner(html) {
+    var b = byId('pdfBanner');
+    if (!b) return;
+    if (!html) { b.hidden = true; b.innerHTML = ''; }
+    else { b.hidden = false; b.innerHTML = html; }
+  }
+  function updateMatchButtons() {
+    var n = pdfState.currentMatches.length;
+    byId('pdfPrevHit').disabled = n < 2;
+    byId('pdfNextHit').disabled = n < 2;
+  }
+  function activateMatch(index) {
+    var matches = pdfState.currentMatches;
+    if (!matches.length) return;
+    pdfState.activeMatchIdx = (index + matches.length) % matches.length;
+    matches.forEach(function (group, idx) {
+      group.marks.forEach(function (m) { m.classList.toggle('active', idx === pdfState.activeMatchIdx); });
+    });
+    var active = matches[pdfState.activeMatchIdx];
+    if (active && active.marks[0]) {
+      active.marks[0].scrollIntoView({ block: 'center', behavior: 'smooth' });
+      byId('pdfPageInfo').textContent = 'Page ' + active.page + ' / ' + pdfState.numPages;
+    }
+    setPdfStatus(matches.length > 1 ? 'Match ' + (pdfState.activeMatchIdx + 1) + ' of ' + matches.length : 'Highlighted on p. ' + active.page);
+    updateMatchButtons();
+  }
+  function stepPdfMatch(delta) {
+    if (!pdfState.currentMatches.length) return;
+    var next = (pdfState.activeMatchIdx + delta + pdfState.currentMatches.length) % pdfState.currentMatches.length;
+    var target = pdfState.currentMatches[next];
+    if (target && !target.marks && target.slot) {
+      renderPdfSlot(target.slot).then(function () {
+        if (pdfState.activeQuery) highlightManualOnSlot(target.slot, pdfState.activeQuery);
+        activateMatch(next);
+      });
+      return;
+    }
+    activateMatch(next);
+  }
+  async function renderPdfSlot(slot) {
+    if (!pdfState.doc || slot.rendered) return;
+    if (slot.rendering) return slot.rendering;
+    var myGen = pdfState.gen;
+    slot.rendering = (async function () {
+      var lib = await loadPdfJs();
+      var page = await pdfState.doc.getPage(slot.num);
+      if (myGen !== pdfState.gen) return;
+      var viewport = page.getViewport({ scale: pdfState.scale });
+      var w = Math.floor(viewport.width), h = Math.floor(viewport.height);
+      slot.wrap.style.width = w + 'px';
+      slot.wrap.style.height = h + 'px';
+      slot.wrap.style.setProperty('--scale-factor', String(viewport.scale));
+
+      var dpr = Math.min(window.devicePixelRatio || 1, 2);
+      var canvas = slot.canvas;
+      canvas.width = Math.floor(viewport.width * dpr);
+      canvas.height = Math.floor(viewport.height * dpr);
+      canvas.style.width = w + 'px';
+      canvas.style.height = h + 'px';
+      var ctx = canvas.getContext('2d', { alpha: false });
+      await page.render({ canvasContext: ctx, viewport: viewport, transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : null }).promise;
+      if (myGen !== pdfState.gen) return;
+
+      slot.textLayerDiv.innerHTML = '';
+      lib.setLayerDimensions(slot.textLayerDiv, viewport);
+      var tc = slot.textContent || (slot.textContent = await page.getTextContent());
+      if (myGen !== pdfState.gen) return;
+      if (!slot.clean) slot.clean = buildCleanIndexFromItems(tc.items);
+      var tl = new lib.TextLayer({ textContentSource: tc, container: slot.textLayerDiv, viewport: viewport });
+      await tl.render();
+      if (myGen !== pdfState.gen) return;
+      slot.divs = tl.textDivs;
+      slot.spanIdx = buildSpanIndex(slot.divs);
+      slot.rendered = true;
+      slot.wrap.classList.add('is-rendered');
+    })().finally(function () { slot.rendering = null; });
+    return slot.rendering;
+  }
+  async function highlightQuestionOnPdf(q, preferredPage) {
+    var myGen = pdfState.gen;
+    pdfState.slots.forEach(clearPageMarks);
+    pdfState.currentMatches = [];
+    pdfState.activeMatchIdx = 0;
+    updateMatchButtons();
+    if (!q) { setPdfStatus(''); return; }
+    var needlesList = questionNeedles(q);
+    if (!needlesList.length) { setPdfStatus(''); return; }
+
+    var ordered = [preferredPage];
+    for (var p = 1; p <= pdfState.numPages; p++) if (p !== preferredPage) ordered.push(p);
+
+    var foundPage = null, foundRanges = null, isEnumSet = false;
+    for (var i = 0; i < ordered.length; i++) {
+      var slot = pdfState.slots[ordered[i] - 1];
+      if (!slot) continue;
+      if (!slot.clean) {
+        var page = await pdfState.doc.getPage(slot.num);
+        if (myGen !== pdfState.gen) return;
+        slot.textContent = await page.getTextContent();
+        slot.clean = buildCleanIndexFromItems(slot.textContent.items);
+      }
+      for (var n = 0; n < needlesList.length; n++) {
+        var ns = needlesList[n];
+        var ranges = findRangesInClean(slot.clean, ns, ns.length > 1);
+        if (ranges.length) {
+          foundPage = slot.num;
+          foundRanges = ranges;
+          isEnumSet = ns.length > 1;
+          break;
+        }
+      }
+      if (foundPage) break;
+    }
+    if (myGen !== pdfState.gen) return;
+    if (!foundPage) {
+      setPdfStatus(q.img ? 'Figure on p. ' + preferredPage : 'Opened p. ' + preferredPage);
+      return;
+    }
+    var targetSlot = pdfState.slots[foundPage - 1];
+    await renderPdfSlot(targetSlot);
+    if (myGen !== pdfState.gen) return;
+
+    // Re-match directly against the rendered textLayer span index for exact offsets
+    var spanRanges = [];
+    for (var k = 0; k < needlesList.length; k++) {
+      var cand = findRangesInClean(targetSlot.spanIdx.clean, needlesList[k], needlesList[k].length > 1);
+      if (cand.length) { spanRanges = cand; break; }
+    }
+    if (!spanRanges.length) spanRanges = foundRanges;
+    var groups = wrapRangesInSlot(targetSlot, spanRanges);
+    if (isEnumSet && groups.length > 1) {
+      var combined = [];
+      groups.forEach(function (g) { combined = combined.concat(g); });
+      pdfState.currentMatches = [{ page: foundPage, marks: combined, slot: targetSlot }];
+    } else {
+      pdfState.currentMatches = groups.map(function (g) { return { page: foundPage, marks: g, slot: targetSlot }; });
+    }
+    if (pdfState.currentMatches.length) activateMatch(0);
+    else {
+      targetSlot.wrap.scrollIntoView({ block: 'start' });
+      setPdfStatus('Opened p. ' + foundPage);
+    }
+  }
+  function highlightManualOnSlot(slot, needle) {
+    clearPageMarks(slot);
+    if (!slot.spanIdx) return [];
+    var ranges = findRangesInClean(slot.spanIdx.clean, [needle], true);
+    return wrapRangesInSlot(slot, ranges);
+  }
+  async function runManualPdfSearch(rawQuery) {
+    var myGen = pdfState.gen;
+    var needle = squashPdf(rawQuery);
+    pdfState.activeQuery = needle;
+    pdfState.activeQuestion = null;
+    pdfState.slots.forEach(clearPageMarks);
+    pdfState.currentMatches = [];
+    pdfState.activeMatchIdx = 0;
+    updateMatchButtons();
+    if (needle.length < 2) { setPdfStatus(''); return; }
+
+    var allMatches = [];
+    for (var i = 0; i < pdfState.slots.length; i++) {
+      var slot = pdfState.slots[i];
+      if (!slot.clean) {
+        var page = await pdfState.doc.getPage(slot.num);
+        if (myGen !== pdfState.gen) return;
+        slot.textContent = await page.getTextContent();
+        slot.clean = buildCleanIndexFromItems(slot.textContent.items);
+      }
+      var ranges = findRangesInClean(slot.clean, [needle], true);
+      if (!ranges.length) continue;
+      if (slot.rendered) {
+        var groups = highlightManualOnSlot(slot, needle);
+        groups.forEach(function (g) { allMatches.push({ page: slot.num, marks: g, slot: slot }); });
+      } else {
+        ranges.forEach(function () { allMatches.push({ page: slot.num, marks: null, slot: slot }); });
+      }
+    }
+    if (myGen !== pdfState.gen) return;
+    pdfState.currentMatches = allMatches;
+    if (!allMatches.length) { setPdfStatus('No matches'); updateMatchButtons(); return; }
+    var first = allMatches[0];
+    if (!first.marks) {
+      await renderPdfSlot(first.slot);
+      if (myGen !== pdfState.gen) return;
+      var g0 = highlightManualOnSlot(first.slot, needle);
+      var samePage = allMatches.filter(function (m) { return m.page === first.page; });
+      g0.forEach(function (marks, idx) { if (samePage[idx]) samePage[idx].marks = marks; });
+    }
+    activateMatch(0);
+  }
+  async function zoomPdf(delta) {
+    if (!pdfState.doc) return;
+    var next = Math.max(0.55, Math.min(2.5, +(pdfState.scale + delta).toFixed(2)));
+    if (next === pdfState.scale) return;
+    pdfState.scale = next;
+    var curPage = Math.max(1, parseInt((byId('pdfPageInfo').textContent.match(/\d+/) || ['1'])[0], 10));
+    pdfState.gen++;
+    pdfState.slots.forEach(function (s) { s.rendered = false; s.rendering = null; s.divs = null; s.spanIdx = null; s.wrap.classList.remove('is-rendered'); });
+    var target = pdfState.slots[curPage - 1];
+    if (target) {
+      await renderPdfSlot(target);
+      target.wrap.scrollIntoView({ block: 'start' });
+    }
+    if (pdfState.activeQuestion) await highlightQuestionOnPdf(pdfState.activeQuestion, curPage);
+    else if (pdfState.activeQuery) await runManualPdfSearch(byId('pdfFindInput').value);
+  }
+  async function openPdfViewer(handoutId, pageNum, qid, triggerEl) {
+    var h = BY_ID[handoutId];
+    if (!h) return;
+    var q = qid ? Q[qid] : null;
+    var targetPage = Math.max(1, pageNum || (q ? q.p : 1));
+    var dlg = ensurePdfModal();
+    pdfState.lastTrigger = triggerEl || document.activeElement;
+    byId('pdfModalTitle').textContent = h.title;
+    byId('pdfModalMeta').textContent = groupName(h) + ' · ' + where(h);
+    var extUrl = encodeURI(h.file) + '#page=' + targetPage;
+    byId('pdfExternalLink').href = extUrl;
+    if (!dlg.open) dlg.showModal();
+
+    // Same handout already loaded: reuse without re-fetching or opening anything new
+    if (pdfState.handoutId === h.id && pdfState.doc) {
+      pdfState.gen++;
+      pdfState.activeQuestion = q;
+      pdfState.activeQuery = '';
+      byId('pdfFindInput').value = '';
+      setPdfBanner('');
+      targetPage = Math.min(targetPage, pdfState.numPages);
+      var reuseBody = byId('pdfBody');
+      var reusePage = await pdfState.doc.getPage(targetPage);
+      var reuseBaseVp = reusePage.getViewport({ scale: 1 });
+      var reusePad = window.innerWidth < 600 ? 18 : 28;
+      var reuseAvailW = Math.max(240, Math.min(reuseBody.clientWidth || 720, window.innerWidth) - reusePad);
+      var reuseFit = Math.max(0.4, Math.min(1.45, +(reuseAvailW / reuseBaseVp.width).toFixed(2)));
+      if (Math.abs(reuseFit - pdfState.scale) > 0.08) {
+        pdfState.scale = reuseFit;
+        var fitVp = reusePage.getViewport({ scale: reuseFit });
+        var fitW = Math.floor(fitVp.width), fitH = Math.floor(fitVp.height);
+        pdfState.slots.forEach(function (s) {
+          s.rendered = false; s.rendering = null; s.divs = null; s.spanIdx = null;
+          s.wrap.classList.remove('is-rendered');
+          s.wrap.style.width = fitW + 'px';
+          s.wrap.style.height = fitH + 'px';
+        });
+      }
+      byId('pdfPageInfo').textContent = 'Page ' + targetPage + ' / ' + pdfState.numPages;
+      var existingSlot = pdfState.slots[targetPage - 1];
+      if (existingSlot) {
+        existingSlot.wrap.scrollIntoView({ block: 'start' });
+        await renderPdfSlot(existingSlot);
+        await highlightQuestionOnPdf(q, targetPage);
+      }
+      return;
+    }
+
+    var myGen = ++pdfState.gen;
+    if (pdfState.observer) { pdfState.observer.disconnect(); pdfState.observer = null; }
+    if (pdfState.loadingTask) { try { pdfState.loadingTask.destroy(); } catch (e) {} pdfState.loadingTask = null; }
+    pdfState.doc = null;
+    pdfState.handoutId = h.id;
+    pdfState.slots = [];
+    pdfState.currentMatches = [];
+    pdfState.activeQuestion = q;
+    pdfState.activeQuery = '';
+    byId('pdfFindInput').value = '';
+    setPdfBanner('');
+    updateMatchButtons();
+    byId('pdfPageInfo').textContent = 'Loading…';
+    setPdfStatus('');
+
+    var body = byId('pdfBody');
+    if (location.protocol === 'file:') {
+      setPdfBanner('<span>Running from a local file: open via <code>python3 -m http.server 8080</code> for in-PDF text highlighting.</span>' + (q ? '<span class="sv-pdf-quote">' + esc(q.s) + '</span>' : ''));
+      body.innerHTML = '<iframe class="sv-pdf-frame" title="' + esc(h.title) + '" src="' + esc(extUrl) + '"></iframe>';
+      byId('pdfPageInfo').textContent = 'Page ' + targetPage;
+      return;
+    }
+
+    body.innerHTML = '<div class="sv-pdf-loading muted">Loading PDF…</div>';
+    try {
+      var lib = await loadPdfJs();
+      if (myGen !== pdfState.gen) return;
+      var task = lib.getDocument({
+        url: encodeURI(h.file),
+        standardFontDataUrl: new URL('vendor/pdfjs/standard_fonts/', location.href).href,
+        verbosity: 0
+      });
+      pdfState.loadingTask = task;
+      var doc = await task.promise;
+      if (myGen !== pdfState.gen) { try { task.destroy(); } catch (e) {} return; }
+      pdfState.doc = doc;
+      pdfState.numPages = doc.numPages;
+      targetPage = Math.min(targetPage, doc.numPages);
+
+      var firstPage = await doc.getPage(targetPage);
+      if (myGen !== pdfState.gen) return;
+      var baseVp = firstPage.getViewport({ scale: 1 });
+      var pad = window.innerWidth < 600 ? 18 : 28;
+      var availW = Math.max(240, Math.min(body.clientWidth || 720, window.innerWidth) - pad);
+      pdfState.scale = Math.max(0.4, Math.min(1.45, +(availW / baseVp.width).toFixed(2)));
+      var initVp = firstPage.getViewport({ scale: pdfState.scale });
+      var initW = Math.floor(initVp.width), initH = Math.floor(initVp.height);
+
+      var pagesHost = document.createElement('div');
+      pagesHost.className = 'sv-pdf-pages';
+      body.innerHTML = '';
+      body.appendChild(pagesHost);
+
+      for (var p = 1; p <= doc.numPages; p++) {
+        var wrap = document.createElement('div');
+        wrap.className = 'sv-pdf-page';
+        wrap.setAttribute('data-pdf-page-num', String(p));
+        wrap.style.width = initW + 'px';
+        wrap.style.height = initH + 'px';
+        var canvas = document.createElement('canvas');
+        var tlDiv = document.createElement('div');
+        tlDiv.className = 'textLayer';
+        wrap.appendChild(canvas);
+        wrap.appendChild(tlDiv);
+        pagesHost.appendChild(wrap);
+        pdfState.slots.push({ num: p, wrap: wrap, canvas: canvas, textLayerDiv: tlDiv, rendered: false, rendering: null, textContent: null, clean: '', divs: null, spanIdx: null });
+      }
+
+      var targetSlot = pdfState.slots[targetPage - 1];
+      byId('pdfPageInfo').textContent = 'Page ' + targetPage + ' / ' + doc.numPages;
+      targetSlot.wrap.scrollIntoView({ block: 'start' });
+
+      pdfState.observer = new IntersectionObserver(function (entries) {
+        entries.forEach(function (en) {
+          if (!en.isIntersecting) return;
+          var pNum = +en.target.getAttribute('data-pdf-page-num');
+          var s = pdfState.slots[pNum - 1];
+          if (s) renderPdfSlot(s).then(function () {
+            if (pdfState.activeQuery && s.rendered) highlightManualOnSlot(s, pdfState.activeQuery);
+          });
+          if (en.intersectionRatio > 0.35) byId('pdfPageInfo').textContent = 'Page ' + pNum + ' / ' + pdfState.numPages;
+        });
+      }, { root: body, rootMargin: '350px 0px', threshold: [0.05, 0.4] });
+      pdfState.slots.forEach(function (s) { pdfState.observer.observe(s.wrap); });
+
+      await renderPdfSlot(targetSlot);
+      if (myGen !== pdfState.gen) return;
+      await highlightQuestionOnPdf(q, targetPage);
+    } catch (err) {
+      if (myGen !== pdfState.gen) return;
+      pdfState.handoutId = null;
+      pdfState.doc = null;
+      byId('pdfPageInfo').textContent = '';
+      body.innerHTML = '<div class="empty-state"><p class="muted">Could not load the PDF file here (local <code>handouts/</code> files may be missing on a published site).</p>' +
+        '<div class="btn-row"><button type="button" class="btn btn-primary" id="pdfReadFallback">Read extracted handout</button></div></div>';
+      byId('pdfReadFallback').onclick = function () { dlg.close(); go('#/read/' + h.id); };
+    }
+  }
+
   document.addEventListener('click', function (e) {
+    var pdfBtn = e.target.closest && e.target.closest('[data-open-pdf]');
+    if (pdfBtn) {
+      openPdfViewer(pdfBtn.getAttribute('data-open-pdf'), +pdfBtn.getAttribute('data-pdf-page') || 1, pdfBtn.getAttribute('data-pdf-qid') || '', pdfBtn);
+      return;
+    }
     if (!e.target.closest || !e.target.closest('[data-theme-toggle]')) return;
     var next = document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
     document.documentElement.setAttribute('data-theme', next);
