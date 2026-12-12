@@ -1,8 +1,10 @@
 /* StudyVault service worker: lets the installed app open offline.
-   App files are served from cache and refreshed in the background, so a new
-   build shows up on the next launch. Handout PDFs and the music are cached
-   the first time they are opened. Bump VERSION to drop old caches. */
-var VERSION = 'sv-v7';
+   App files (page, scripts, styles, data) come from the network first so a new
+   build shows up right away; the cached copy is used offline or when the
+   network takes longer than a few seconds. Handout PDFs, the music and icons
+   are served from cache once opened. Bump VERSION to drop old caches. */
+var VERSION = 'sv-v8';
+var NET_WAIT = 4000;
 var SHELL = [
   './',
   'index.html',
@@ -34,6 +36,8 @@ self.addEventListener('fetch', function (e) {
   if (req.method !== 'GET' || new URL(req.url).origin !== self.location.origin) return;
   if (req.headers.has('range')) return; // audio seeking: let the network handle partial requests
   var key = req.mode === 'navigate' ? 'index.html' : req;
+  var path = new URL(req.url).pathname;
+  var appFile = req.mode === 'navigate' || /\.(html|js|mjs|css|webmanifest)$/.test(path) || /\/$/.test(path);
   var cached = caches.open(VERSION).then(function (cache) { return cache.match(key, { ignoreSearch: true }); });
   var net = fetch(req).then(function (res) {
     if (res.ok && res.status === 200) {
@@ -43,5 +47,13 @@ self.addEventListener('fetch', function (e) {
     return res;
   });
   e.waitUntil(net.catch(function () {}));
-  e.respondWith(cached.then(function (hit) { return hit || net; }));
+  if (!appFile) {
+    e.respondWith(cached.then(function (hit) { return hit || net; }));
+    return;
+  }
+  // network first; fall back to the cache when offline or slow
+  var slow = new Promise(function (resolve) { setTimeout(resolve, NET_WAIT); }).then(function () { return cached; });
+  e.respondWith(Promise.race([net.catch(function () { return cached; }), slow]).then(function (res) {
+    return res || net.catch(function () { return cached; }).then(function (r) { return r || Response.error(); });
+  }));
 });
