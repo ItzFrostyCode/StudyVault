@@ -272,3 +272,7 @@ mark.sv-hl.active {
 @media (max-width: 599px) {
   .sv-ho-find { flex: 1 0 100%; }
 }
+
+/* Full form added after an acronym (tools/acronyms.py) */
+.sv-acr { color: var(--c-text-2); font-weight: 400; }
+mark .sv-acr, .sv-hl .sv-acr { color: inherit; }

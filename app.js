@@ -39,6 +39,40 @@
   function subjectKey(h) { return [h.program, h.year, h.sem, h.subject].join('|'); }
   function groupName(h) { return h.year === 'Other Subjects' ? h.program + ' · Other Subjects' : [h.program, h.year, h.sem].join(' · '); }
 
+  // ------------------------------------------------------------ acronyms: "ECS (Elastic Cloud Server)" — full forms from tools/acronyms.py
+  var acrRe = {};
+  function squashText(s) { return String(s == null ? '' : s).normalize('NFKC').toLowerCase().replace(/[^a-z0-9]/g, ''); }
+  function acrPattern(h) {
+    if (acrRe[h.id] !== undefined) return acrRe[h.id];
+    var keys = Object.keys(h.acr || {}).sort(function (a, b) { return b.length - a.length; });
+    // same matching as tools/build.py: the whole acronym, optionally plural or hyphenated (LAN-based)
+    return (acrRe[h.id] = keys.length ? new RegExp('(^|[^\\w-])(' + keys.map(function (k) { return k.replace(/[.*+?^${}()|[\]\\\/]/g, '\\$&'); }).join('|') +
+      ')(s?)((?:-[A-Za-z0-9]+)*)(?![\\w-])', 'g') : null);
+  }
+  function pluralOf(full) { return /,|\/| of |s$/.test(full) ? full : full + 's'; }
+  function avoidOf(q) { return [].concat(q.a).map(squashText); }
+  // Escaped HTML of text, with the full form after the first use of each acronym. Skipped where the text
+  // already spells it out, and where it is in avoid (a question must not give away its own answer).
+  function acr(text, h, avoid) {
+    text = String(text == null ? '' : text);
+    var re = h && acrPattern(h);
+    if (!re) return esc(text);
+    var flat = squashText(text), done = {}, out = '', last = 0, m;
+    re.lastIndex = 0;
+    while ((m = re.exec(text))) {
+      var key = m[2], full = h.acr[key], at = m.index + m[1].length, end = at + key.length + m[3].length + m[4].length, sf = squashText(full);
+      if (done[key]) continue;
+      done[key] = 1;
+      if (/^\s*\(/.test(text.slice(end)) || /\(\s*['‘’"“]?$/.test(text.slice(0, at))) continue; // "ECS (Elastic ...)" or "(ECS)": defined right here
+      if (flat.indexOf(sf) !== -1) continue;
+      if (avoid && avoid.some(function (a) { return a && (a.indexOf(sf) !== -1 || (a.length > 3 && sf.indexOf(a) !== -1)); })) continue;
+      out += esc(text.slice(last, end)) + '<span class="sv-acr"> (' + esc(m[3] ? pluralOf(full) : full) + ')</span>';
+      last = end;
+    }
+    return out + esc(text.slice(last));
+  }
+  function acrFull(q) { var k = String(q.a).replace(/^(a|an|the)\s+/i, '').trim(); return q.h && q.h.acr && q.h.acr[k]; }
+
   // ------------------------------------------------------------ selection (what to review / quiz)
   function selection() {
     var s = load('selection', null);
@@ -184,7 +218,7 @@
   var ICON_FILTER = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
   var ICON_THEME = '<svg class="i-sun" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><svg class="i-moon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M20 14.5A8 8 0 019.5 4 8 8 0 1020 14.5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>';
   function answerHtml(q) {
-    return q.k === 'enum' ? '<ol class="rv-answer">' + q.a.map(function (a) { return '<li>' + esc(a) + '</li>'; }).join('') + '</ol>' : '<p class="rv-answer">' + esc(q.a) + '</p>';
+    return q.k === 'enum' ? '<ol class="rv-answer">' + q.a.map(function (a) { return '<li>' + acr(a, q.h) + '</li>'; }).join('') + '</ol>' : '<p class="rv-answer">' + acr(q.a, q.h) + '</p>';
   }
   function review() {
     var base = chosen(selection());
@@ -220,7 +254,7 @@
               (!reviewState.hide || shown[q.id] ? answerHtml(q) : '<button type="button" class="rv-reveal" data-reveal="' + q.id + '">Show answer</button>') + '</div>' +
               '<button type="button" class="rv-mark ok" data-mark="m" data-id="' + q.id + '" aria-pressed="' + !!p.m + '" aria-label="Mastered" title="Mastered">✓</button>' +
               '<button type="button" class="rv-mark warn" data-mark="d" data-id="' + q.id + '" aria-pressed="' + !!p.d + '" aria-label="Difficult" title="Difficult">!</button></div>' +
-              '<p class="question-text">' + esc(q.q) + '</p>' +
+              '<p class="question-text">' + acr(q.q, q.h, avoidOf(q)) + '</p>' +
               '<div class="rv-foot">' + handoutBtnHtml(x.id, q.p, q.id, 'sv-pdf-link sv-rv-handout', 'Highlight in handout · p. ' + q.p, 'Back to reviewer') + '</div></li>';
           }).join('') + '</ol></section>';
       });
@@ -263,19 +297,19 @@
     }
     draw();
   }
-  function tableHtml(rows, note, page) {
+  function tableHtml(rows, note, page, h) {
     // 3+ columns of long text or long headings: shown as labelled cards on phones instead of a cramped grid
     var cards = rows[0].length > 2 && (rows[0].join('').length > 40 || rows.some(function (r) { return r.some(function (c) { return c.length > 40; }); }));
     return '<div class="sv-table-wrap" role="region" aria-label="Table" tabindex="0"' + (page ? ' data-page="' + page + '"' : '') + '><table class="sv-table' + (cards ? ' cards' : '') + '"><thead><tr>' +
-      rows[0].map(function (c) { return '<th scope="col">' + esc(c) + '</th>'; }).join('') + '</tr></thead><tbody>' +
-      rows.slice(1).map(function (r) { return '<tr>' + r.map(function (c, i) { return '<td data-label="' + esc(rows[0][i] || '') + '">' + esc(c) + '</td>'; }).join('') + '</tr>'; }).join('') +
+      rows[0].map(function (c) { return '<th scope="col">' + acr(c, h) + '</th>'; }).join('') + '</tr></thead><tbody>' +
+      rows.slice(1).map(function (r) { return '<tr>' + r.map(function (c, i) { return '<td data-label="' + esc(rows[0][i] || '') + '">' + acr(c, h) + '</td>'; }).join('') + '</tr>'; }).join('') +
       '</tbody></table></div>' + (note ? '<p class="muted small sv-table-note"' + (page ? ' data-page="' + page + '"' : '') + '>' + esc(note) + '</p>' : '');
   }
   function blocksHtml(x) {
     return x.blocks.map(function (b) {
-      if (b.t === 't') return tableHtml(b.r, b.n, b.p);
+      if (b.t === 't') return tableHtml(b.r, b.n, b.p, x);
       var pa = b.p ? ' data-page="' + b.p + '"' : '';
-      return b.t === 'h' ? '<h3' + pa + '>' + esc(b.x) + '</h3>' : '<p' + pa + (b.t === 'b' ? ' class="l' + b.l + '"' : '') + '>' + esc(b.x) + '</p>';
+      return b.t === 'h' ? '<h3' + pa + '>' + acr(b.x, x) + '</h3>' : '<p' + pa + (b.t === 'b' ? ' class="l' + b.l + '"' : '') + '>' + acr(b.x, x) + '</p>';
     }).join('') + '<p class="muted small">Text extracted from the handout, with tables rebuilt from it.</p>';
   }
   function reader(id, qid) {
@@ -482,7 +516,7 @@
       } else if (pickedId === id) {
         cls += ' selected';
       }
-      var body = '<span class="choice-letter">' + LETTERS[i] + '</span><span class="choice-text">' + esc(listText(o)) + '</span>' + tag;
+      var body = '<span class="choice-letter">' + LETTERS[i] + '</span><span class="choice-text">' + acr(listText(o), o.h) + '</span>' + tag;
       if (!interactive) return '<div class="' + cls + '">' + body + '</div>';
       return '<button type="button" class="' + cls + '" role="radio" aria-checked="' + (pickedId === id) + '"' + (answered ? ' aria-disabled="true"' : '') + ' data-choice="' + id + '">' + body + '</button>';
     }).join('') + '</div>';
@@ -497,15 +531,15 @@
       others.map(function (entry) {
         var o = entry.q;
         return '<li class="sv-wrong-item' + (entry.picked ? ' is-picked' : '') + '">' +
-          '<div class="sv-wrong-head"><span class="sv-wrong-letter">' + entry.letter + '</span><span class="sv-wrong-term">' + esc(listText(o)) + '</span>' +
+          '<div class="sv-wrong-head"><span class="sv-wrong-letter">' + entry.letter + '</span><span class="sv-wrong-term">' + acr(listText(o), o.h) + '</span>' +
           (entry.picked ? '<span class="choice-tag bad">Your answer</span>' : '') + '</div>' +
-          '<p class="sv-wrong-q">' + esc(o.q) + '</p>' +
+          '<p class="sv-wrong-q">' + acr(o.q, o.h, avoidOf(o)) + '</p>' +
           (currentHandoutId && o.h && o.h.id !== currentHandoutId ? '<p class="muted small sv-wrong-from">From: ' + esc(o.h.title) + '</p>' : '') +
           '</li>';
       }).join('') + '</ul></div>';
   }
   function explain(item, q, backLabel) {
-    var h = '<div class="explain-body"><p><strong>From the handout, page ' + q.p + (q.img ? ' (figure)' : '') + ':</strong></p><p class="sv-source">' + esc(q.s.replace(/ • /g, '\n• ')) + '</p>';
+    var h = '<div class="explain-body"><p><strong>From the handout, page ' + q.p + (q.img ? ' (figure)' : '') + ':</strong></p><p class="sv-source">' + acr(q.s.replace(/ • /g, '\n• '), q.h) + '</p>';
     if (q.k === 'term') {
       var others = item.choices ? item.choices.filter(function (id) { return id !== q.id; }).map(function (id) { return Q[id]; }) : q.h.questions.filter(function (o) { return o.k === 'term' && o.id !== q.id && o.g === q.g; });
       var near = others.filter(function (o) { return o.g === q.g; })[0] || others[0];
@@ -529,7 +563,7 @@
       var h = '<div class="page page-exam"><div class="ex-bar"><div class="ex-info"><div class="ex-sub"><span class="ex-pos">Question <strong>' + (quiz.current + 1) + '</strong> of ' + n + '</span><span class="ex-answered">' + answered + ' answered</span></div></div>' +
         '<div class="btn-row ex-controls"><button type="button" class="btn btn-tinted btn-sm" id="exSubmit">Finish</button></div></div>' + bar(pct(answered, n)) +
         '<div class="ex-layout"><section class="ex-main"><article class="ex-card panel"><div class="ex-meta"><span class="ex-num">' + (quiz.current + 1) + '.</span><span class="tag">' + esc(q.h.subject) + '</span><span class="tag tag-cat">' + esc(q.h.title) + '</span><span class="term-chip">' + esc(q.h.term) + '</span></div>' +
-        '<div class="ex-question">' + (q.k === 'enum' ? (item.type === 'mc' ? '<p class="muted small">Which choice is the correct list?</p>' : '') : '<p class="muted small">' + (q.w ? (item.type === 'mc' ? 'Choose the answer from the handout.' : 'Type the answer from the handout.') : item.type === 'mc' ? 'Which term does the handout describe?' : 'Identification: type the term the handout describes.') + '</p>') + '<p class="question-text">' + esc(q.q) + '</p></div>';
+        '<div class="ex-question">' + (q.k === 'enum' ? (item.type === 'mc' ? '<p class="muted small">Which choice is the correct list?</p>' : '') : '<p class="muted small">' + (q.w ? (item.type === 'mc' ? 'Choose the answer from the handout.' : 'Type the answer from the handout.') : item.type === 'mc' ? 'Which term does the handout describe?' : 'Identification: type the term the handout describes.') + '</p>') + '<p class="question-text">' + acr(q.q, q.h, avoidOf(q)) + '</p></div>';
 
       if (item.type === 'mc') {
         h += mcChoicesHtml(item.choices, q.id, ans ? ans.v : picked, !!ans, true);
@@ -545,10 +579,10 @@
           h += wrongChoicesHtml(item.choices, q.id, ans.v, q.h.id) +
             '<div class="muted small sv-feedback-meta"><span>' + esc(q.h.title + ' · ' + where(q.h)) + ' · Page ' + q.p + (q.img ? ' (figure)' : '') + '</span>' + handoutBtnHtml(q.h.id, q.p, q.id, '', 'Read handout', 'Back to exam') + '</div>';
         } else {
-          if (item.type === 'ident') h += '<p>Answer: <strong>' + esc(q.a) + '</strong></p>';
+          if (item.type === 'ident') h += '<p>Answer: <strong>' + acr(q.a, q.h) + '</strong></p>';
           if (item.type === 'enum') {
             var g = gradeEnum(q, ans.v);
-            h += '<ul class="plain-list">' + q.a.map(function (a, i) { return '<li>' + (g.hit[i] ? '✓ ' : '✕ ') + esc(a) + '</li>'; }).join('') + '</ul>';
+            h += '<ul class="plain-list">' + q.a.map(function (a, i) { return '<li>' + (g.hit[i] ? '✓ ' : '✕ ') + acr(a, q.h) + '</li>'; }).join('') + '</ul>';
           }
           if (!ans.ok && item.type !== 'mc') h += '<button type="button" class="btn btn-ghost btn-sm" id="exOverride">My answer was right</button>';
           h += explain(item, q, 'Back to exam');
@@ -579,7 +613,7 @@
       if (quiz.answers[quiz.current]) return;
       var value = item.type === 'mc' ? picked : (el.value || '').trim();
       if (!value) { toast(item.type === 'mc' ? 'Select an answer first.' : 'Type an answer first.', 'warn'); return; }
-      var ok = item.type === 'mc' ? value === q.id : item.type === 'ident' ? names(q.a).indexOf(norm(value).replace(/^(a|an|the) /, '')) !== -1 || same(value, q.a) : gradeEnum(q, value).correct;
+      var ok = item.type === 'mc' ? value === q.id : item.type === 'ident' ? names(q.a).indexOf(norm(value).replace(/^(a|an|the) /, '')) !== -1 || same(value, q.a) || !!(acrFull(q) && same(value, acrFull(q))) : gradeEnum(q, value).correct;
       quiz.answers[quiz.current] = { v: value, ok: ok };
       save('quiz', quiz); draw();
     }
@@ -643,19 +677,19 @@
       var meta = '<div class="ex-meta"><span class="ex-num">Q' + entry.num + '.</span><span class="tag">' + esc(q.h.subject) + '</span><span class="tag tag-cat">' + esc(q.h.title) + '</span><span class="term-chip">' + esc(q.h.term) + '</span>' +
         (!x.done ? '<span class="tag tag-warn">Not answered</span>' : '') + '</div>';
       if (x.type === 'mc' && x.choices && x.choices.every(function (cid) { return !!Q[cid]; })) {
-        h += '<article class="panel sv-result-card">' + meta + '<p class="question-text">' + esc(q.q) + '</p>' +
+        h += '<article class="panel sv-result-card">' + meta + '<p class="question-text">' + acr(q.q, q.h, avoidOf(q)) + '</p>' +
           mcChoicesHtml(x.choices, q.id, x.done ? x.v : null, true, false) +
           wrongChoicesHtml(x.choices, q.id, x.done ? x.v : null, q.h.id) +
           '<div class="muted small sv-feedback-meta"><span>' + esc(q.h.title + ' · ' + where(q.h)) + ' · Page ' + q.p + (q.img ? ' (figure)' : '') + '</span>' + handoutBtnHtml(q.h.id, q.p, q.id, '', 'Read handout', 'Back to result') + '</div></article>';
       } else if (x.type === 'mc') {
         var pickedQ = x.done && Q[x.v];
-        h += '<article class="panel sv-result-card">' + meta + '<p class="question-text">' + esc(q.q) + '</p>' +
-          '<div class="choice correct"><span class="choice-letter">✓</span><span class="choice-text">' + esc(listText(q)) + '</span><span class="visually-hidden"> (correct answer)</span></div>' +
-          (pickedQ ? '<ul class="sv-wrong-list" role="list"><li class="sv-wrong-item is-picked"><div class="sv-wrong-head"><span class="sv-wrong-letter">✕</span><span class="sv-wrong-term">' + esc(listText(pickedQ)) + '</span><span class="choice-tag bad">Your answer</span></div><p class="sv-wrong-q">' + esc(pickedQ.q) + '</p></li></ul>' : '') +
+        h += '<article class="panel sv-result-card">' + meta + '<p class="question-text">' + acr(q.q, q.h, avoidOf(q)) + '</p>' +
+          '<div class="choice correct"><span class="choice-letter">✓</span><span class="choice-text">' + acr(listText(q), q.h) + '</span><span class="visually-hidden"> (correct answer)</span></div>' +
+          (pickedQ ? '<ul class="sv-wrong-list" role="list"><li class="sv-wrong-item is-picked"><div class="sv-wrong-head"><span class="sv-wrong-letter">✕</span><span class="sv-wrong-term">' + acr(listText(pickedQ), pickedQ.h) + '</span><span class="choice-tag bad">Your answer</span></div><p class="sv-wrong-q">' + acr(pickedQ.q, pickedQ.h, avoidOf(pickedQ)) + '</p></li></ul>' : '') +
           '<div class="muted small sv-feedback-meta"><span>' + esc(q.h.title + ' · ' + where(q.h)) + ' · Page ' + q.p + (q.img ? ' (figure)' : '') + '</span>' + handoutBtnHtml(q.h.id, q.p, q.id, '', 'Read handout', 'Back to result') + '</div></article>';
       } else {
         var yours = !x.done ? 'Not answered' : x.v;
-        h += '<article class="panel sv-result-card">' + meta + '<p class="question-text">' + esc(q.q) + '</p><p>Answer: <strong>' + esc([].concat(q.a).join(', ')) + '</strong></p><p class="muted">Yours: ' + esc(yours) + '</p><details class="explain"><summary>Explanation</summary>' + explain({}, q, 'Back to result') + '</details></article>';
+        h += '<article class="panel sv-result-card">' + meta + '<p class="question-text">' + acr(q.q, q.h, avoidOf(q)) + '</p><p>Answer: <strong>' + acr([].concat(q.a).join(', '), q.h) + '</strong></p><p class="muted">Yours: ' + esc(yours) + '</p><details class="explain"><summary>Explanation</summary>' + explain({}, q, 'Back to result') + '</details></article>';
       }
     });
     root.innerHTML = h + '</div>';
@@ -680,7 +714,7 @@
     var h = '<div class="page">' + head('Progress', 'Weak Areas', 'Questions you missed (until you get them right) or marked difficult.');
     if (!ids.length) { root.innerHTML = h + '<p class="muted">Nothing here yet.</p></div>'; return; }
     h += '<div class="btn-row"><button type="button" class="btn btn-primary" id="weakQuiz">Exam on these ' + ids.length + '</button></div><div class="panel"><table class="data-table"><thead><tr><th>Answer</th><th>Subject</th><th>Term</th><th>Missed</th></tr></thead><tbody>' +
-      ids.map(function (id) { var q = Q[id]; return '<tr><td>' + esc([].concat(q.a).join(', ')) + '</td><td data-label="Subject">' + esc(q.h.subject) + '</td><td data-label="Term">' + esc(q.h.term) + '</td><td data-label="Missed">' + (weak[id] || 0) + '</td></tr>'; }).join('') + '</tbody></table></div>';
+      ids.map(function (id) { var q = Q[id]; return '<tr><td>' + acr([].concat(q.a).join(', '), q.h) + '</td><td data-label="Subject">' + esc(q.h.subject) + '</td><td data-label="Term">' + esc(q.h.term) + '</td><td data-label="Missed">' + (weak[id] || 0) + '</td></tr>'; }).join('') + '</tbody></table></div>';
     root.innerHTML = h + '</div>';
     byId('weakQuiz').onclick = function () {
       startQuiz(shuffle(ids.map(function (id) { return makeItem(Q[id], false); })), 'Weak areas');
@@ -724,26 +758,35 @@
   function squashHo(s) {
     return String(s || '').normalize('NFKC').toLowerCase().replace(/[^a-z0-9]/g, '');
   }
+  function textNodesOf(el) {
+    var out = [], walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null), n;
+    while ((n = walker.nextNode())) if (!(n.parentNode.closest && n.parentNode.closest('.sv-acr'))) out.push(n);
+    return out;
+  }
+  // The handout's own text of an element (added full forms left out), squashed, with where each character came from.
   function buildElemIndex(el) {
     if (el._idx) return el._idx;
-    if (el._orig === undefined) el._orig = el.textContent || '';
-    var raw = el._orig, clean = '', chars = [];
-    for (var j = 0; j < raw.length; j++) {
-      var normCh = raw[j].normalize('NFKC').toLowerCase();
-      for (var m = 0; m < normCh.length; m++) {
-        var c = normCh[m];
-        if (/[a-z0-9]/.test(c)) {
-          clean += c;
-          chars.push({ start: j, end: j + 1 });
+    if (el._origHtml === undefined) el._origHtml = el.innerHTML;
+    var nodes = textNodesOf(el), clean = '', chars = [];
+    nodes.forEach(function (node, ni) {
+      var raw = node.nodeValue;
+      for (var j = 0; j < raw.length; j++) {
+        var normCh = raw[j].normalize('NFKC').toLowerCase();
+        for (var m = 0; m < normCh.length; m++) {
+          if (/[a-z0-9]/.test(normCh[m])) {
+            clean += normCh[m];
+            chars.push({ n: ni, start: j, end: j + 1 });
+          }
         }
       }
-    }
-    return (el._idx = { clean: clean, chars: chars });
+    });
+    return (el._idx = { clean: clean, chars: chars, nodes: nodes });
   }
   function clearHandoutMarks(docEl) {
     if (!docEl) return;
     Array.prototype.forEach.call(docEl.querySelectorAll('[data-ho-marked]'), function (el) {
-      if (el._orig !== undefined) el.textContent = el._orig;
+      if (el._origHtml !== undefined) el.innerHTML = el._origHtml;
+      el._idx = null;
       el.removeAttribute('data-ho-marked');
     });
   }
@@ -761,27 +804,31 @@
   function applyMarksToElem(el, cleanRanges) {
     var idx = buildElemIndex(el), merged = mergeRanges(cleanRanges);
     if (!merged.length || !idx.chars.length) return [];
-    var raw = el._orig || '', marks = [];
-    var rawRanges = [];
-    merged.forEach(function (r) {
-      var s = idx.chars[r.start], e = idx.chars[r.end - 1];
-      if (s && e) rawRanges.push({ start: s.start, end: e.end });
+    var perNode = {}, marks = [];
+    merged.forEach(function (r) {  // a match can run across several text nodes (around an added full form)
+      var cur = null;
+      for (var p = r.start; p < r.end; p++) {
+        var c = idx.chars[p];
+        if (!c) continue;
+        if (cur && cur.n === c.n) cur.end = Math.max(cur.end, c.end);
+        else { cur = { n: c.n, start: c.start, end: c.end }; (perNode[c.n] = perNode[c.n] || []).push(cur); }
+      }
     });
-    rawRanges = mergeRanges(rawRanges);
-    el.textContent = '';
-    var cursor = 0;
-    rawRanges.forEach(function (rr) {
-      if (rr.start > cursor) el.appendChild(document.createTextNode(raw.slice(cursor, rr.start)));
-      var mark = document.createElement('mark');
-      mark.className = 'sv-hl';
-      mark.appendChild(document.createTextNode(raw.slice(rr.start, rr.end)));
-      el.appendChild(mark);
-      marks.push(mark);
-      cursor = rr.end;
+    Object.keys(perNode).forEach(function (k) {
+      var node = idx.nodes[+k];
+      mergeRanges(perNode[k]).sort(function (a, b) { return b.start - a.start; }).forEach(function (rr) {  // right to left keeps offsets valid
+        if (rr.end < node.nodeValue.length) node.splitText(rr.end);
+        var mid = rr.start > 0 ? node.splitText(rr.start) : node;
+        var mark = document.createElement('mark');
+        mark.className = 'sv-hl';
+        mid.parentNode.insertBefore(mark, mid);
+        mark.appendChild(mid);
+        marks.push(mark);
+      });
     });
-    if (cursor < raw.length) el.appendChild(document.createTextNode(raw.slice(cursor)));
+    el._idx = null;
     el.setAttribute('data-ho-marked', '1');
-    return marks;
+    return marks.sort(function (a, b) { return a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1; });
   }
   function elemPage(el) {
     var holder = el.closest ? el.closest('[data-page]') : null;
@@ -910,7 +957,7 @@
     });
 
     if (q.img || !allMarks.length) {
-      setHoBanner('<span><strong>Page ' + q.p + (q.img ? ' (figure)' : '') + ':</strong> <mark class="sv-hl">' + esc(q.s) + '</mark></span>');
+      setHoBanner('<span><strong>Page ' + q.p + (q.img ? ' (figure)' : '') + ':</strong> <mark class="sv-hl">' + acr(q.s, q.h) + '</mark></span>');
     }
     if (allMarks.length) {
       hoState.matches = allMarks;

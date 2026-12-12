@@ -23,6 +23,7 @@ import questions_itsm
 import questions_ias
 import questions_nt2
 from reviewed import ADD, DROP, FIX, LISTS, PICTURE_TABLES, TITLES
+from acronyms import GLOSSARY, ONLY
 
 WRITTEN = [questions_cgp, questions_gd, questions_itsm, questions_ias, questions_nt2]  # questions written by hand, sentence by sentence
 
@@ -605,6 +606,20 @@ def drop_misfiled(items, skipped):
     return kept
 
 
+def acronym_pattern(key):
+    """Same matching as the app: the whole acronym, optionally plural or hyphenated (LAN-based), not inside a longer word."""
+    return re.compile(r'(?<![\w-])' + re.escape(key) + r's?(?:-[A-Za-z0-9]+)*(?![\w-])')
+
+
+def acronyms_of(hid, subject, blocks, questions):
+    """The full forms of the acronyms this handout uses (tools/acronyms.py), for the app to show."""
+    table = dict(next((g for name, g in GLOSSARY.items() if subject.startswith(name)), {}))
+    table.update(ONLY.get(hid, {}))
+    text = '\n'.join([b['x'] for b in blocks if b['t'] != 't'] + [c for b in blocks if b['t'] == 't' for r in b['r'] for c in r] +
+                     [x for q in questions for x in [q['q'], q['s']] + ([q['a']] if isinstance(q['a'], str) else q['a'])])
+    return {key: full for key, full in sorted(table.items()) if acronym_pattern(key).search(text)}
+
+
 def reader_blocks(item):
     """What Read handout shows: the text with ruled tables rebuilt, plus the tables typed in from pictures."""
     view = blocks_of(item['pages'], item['tables'])
@@ -647,9 +662,17 @@ def main(sources):
         handouts.append(dict(id=item['id'], program=program, year=year, sem=sem, subject=subject, term=term,
                              title=TITLES.get(item['id']) or title_of(item, blocks), n=number_of(item['name']), file='handouts/' + rel,
                              blocks=reader_blocks(item), questions=questions))
+        handouts[-1]['acr'] = acronyms_of(item['id'], subject, handouts[-1]['blocks'], questions)
     lost = set(PICTURE_TABLES) - {h['id'] for h in handouts}
     if lost:
         sys.exit('PICTURE_TABLES: no handout with id %s' % ', '.join(sorted(lost)))
+    lost = set(ONLY) - {h['id'] for h in handouts}
+    if lost:
+        sys.exit('acronyms.py ONLY: no handout with id %s' % ', '.join(sorted(lost)))
+    for name, table in GLOSSARY.items():
+        used = {k for h in handouts if h['subject'].startswith(name) for k in h['acr']}
+        if set(table) - used:
+            sys.exit('acronyms.py: not used in any %s handout: %s' % (name, ', '.join(sorted(set(table) - used))))
     order = TERMS + [NO_TERM]
     handouts.sort(key=lambda h: (h['program'], h['year'] == 'Other Subjects', -ord(h['year'][0]), h['sem'], subject_rank(h['subject']),
                                  h['subject'], order.index(h['term']), h['n'], h['title']))

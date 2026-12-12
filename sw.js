@@ -3,7 +3,7 @@
    build shows up right away; the cached copy is used offline or when the
    network takes longer than a few seconds. Handout PDFs, the music and icons
    are served from cache once opened. Bump VERSION to drop old caches. */
-var VERSION = 'sv-v8';
+var VERSION = 'sv-v9';
 var NET_WAIT = 4000;
 var SHELL = [
   './',
