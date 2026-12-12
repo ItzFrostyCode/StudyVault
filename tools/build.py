@@ -514,6 +514,59 @@ def reviewed(hid, pages, auto):
         out.append(dict(k='enum', a=items, q=prompt, s=' '.join('• ' + item for item in items), p=page_of(items)))
     return out
 
+def in_reading_order(pages, questions):
+    """Sort a handout's questions the way the handout reads: page by page, and on each page in the
+    PDF's text order (left column, then right). A question is placed where its sentence (or, for a
+    list, its first item) is found, looked for on its own page first. One that cannot be found in the
+    text, such as a figure read off the page image, stays right after the question listed before it on
+    the same page, or else goes at the top of its page."""
+    texts = [squash(' '.join(line for _, line in lines_of([page]))) for page in pages]
+    starts = [sum(len(t) for t in texts[:i]) for i in range(len(texts))]
+    whole = ''.join(texts)
+
+    def found(q):
+        if q['k'] == 'enum':
+            keys = [squash(x)[:40] for x in q['a']]
+        else:
+            pieces = sorted(q['q'].split('_____'), key=len, reverse=True)
+            keys = [squash(q.get('s', ''))[:40]] + [squash(p)[:40] for p in pieces] + [squash(q['a'])]
+        keys = [k for k in keys if len(k) >= 6]
+        page = min(max(q.get('p', 1), 1), len(texts)) - 1
+        for k in keys:
+            at = texts[page].find(k)
+            if at != -1:
+                return starts[page] + at
+        for k in keys:
+            at = whole.find(k)
+            if at != -1:
+                return at
+        # read off a figure or table: placed at its caption ("Figure 2", or a quoted figure title)
+        about = q['q'] + ' ' + q.get('s', '')
+        ref = re.search(r'\b(figure|fig\.|table)\s*(\d+(?:\.\d+)?)', about, re.I)
+        if ref:
+            word = 'figure' if ref.group(1).lower().startswith('fig') else 'table'
+            caption = re.compile(word + squash(ref.group(2)) + r'(?!\d)')
+            for text, base in ((texts[page], starts[page]), (whole, 0)):
+                hits = [m.start() for m in caption.finditer(text)]
+                if hits:
+                    return base + hits[-1]
+        for title in re.findall(r'[“"]([^”"]{8,80})[”"]', about):
+            at = texts[page].find(squash(title)[:40])
+            if at != -1:
+                return starts[page] + at
+        return None
+
+    keyed, last = [], None
+    for i, q in enumerate(questions):
+        at = found(q)
+        page = min(max(q.get('p', 1), 1), len(texts)) - 1
+        if at is None:
+            at = last[0] if last and last[1] == page else starts[page]
+        else:
+            last = (at, page)
+        keyed.append((at, i, q))
+    return [q for _, _, q in sorted(keyed, key=lambda x: x[:2])]
+
 # ------------------------------------------------------------------ titles, copy, write
 
 def title_of(item, blocks):
@@ -587,7 +640,8 @@ def main(sources):
         dest = os.path.join(target, rel)
         os.makedirs(os.path.dirname(dest), exist_ok=True)
         shutil.copyfile(item['path'], dest)
-        questions = reviewed(item['id'], item['pages'], term_questions(blocks) + enum_questions(blocks))
+        questions = in_reading_order(item['pages'], reviewed(item['id'], item['pages'],
+                                                             term_questions(blocks) + enum_questions(blocks)))
         for q in questions:  # from the content, so saved progress never moves to another question
             q['id'] = '%s-%s' % (item['id'], hashlib.sha1(json.dumps([q['k'], q['a'], q['q']]).encode()).hexdigest()[:8])
         handouts.append(dict(id=item['id'], program=program, year=year, sem=sem, subject=subject, term=term,
