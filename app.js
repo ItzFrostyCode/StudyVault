@@ -103,7 +103,10 @@
     if (quiz) h += '<div class="notice notice-info resume"><div><strong>Exam in progress</strong> — ' + Object.keys(quiz.answers).length + ' of ' + quiz.items.length + ' answered.</div><a class="btn btn-primary btn-sm" href="#/quiz">Resume exam</a></div>';
     h += '<div class="stats-row">' + tile('Handouts', H.length) + tile('Questions', total.toLocaleString()) + tile('Mastered', mastered) + tile('Difficult', difficult) +
       tile('Exams taken', history.length) + tile('Latest exam', history.length ? pct(history[0].correct, history[0].total) + '%' : '—') + '</div>';
-    h += '<div class="btn-row"><button type="button" class="btn btn-primary" data-all="quiz">Exam everything</button><button type="button" class="btn btn-ghost" data-all="review">Review everything</button><a class="btn btn-ghost" href="#/handouts">Choose handouts…</a></div>';
+    // phones show the short label so all three fit in one row
+    h += '<div class="btn-row sv-dash-actions"><button type="button" class="btn btn-primary" data-all="quiz" aria-label="Exam everything"><span class="sv-long">Exam everything</span><span class="sv-short" aria-hidden="true">Exam all</span></button>' +
+      '<button type="button" class="btn btn-ghost" data-all="review" aria-label="Review everything"><span class="sv-long">Review everything</span><span class="sv-short" aria-hidden="true">Review all</span></button>' +
+      '<a class="btn btn-ghost" href="#/handouts" aria-label="Choose handouts"><span class="sv-long">Choose handouts…</span><span class="sv-short" aria-hidden="true">Handouts</span></a></div>';
 
     h += '<section class="prep dash-src">';
     uniq(H.map(groupName)).forEach(function (g) {

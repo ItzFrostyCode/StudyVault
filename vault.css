@@ -340,3 +340,12 @@ body.sv-saying .toast-root { bottom: calc(96px + env(safe-area-inset-bottom)); }
   .page-review .rv-head .btn-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .page-review .rv-head .btn-row .btn { width: 100%; min-width: 0; justify-content: center; padding-left: 8px; padding-right: 8px; white-space: nowrap; }
 }
+
+/* Dashboard: Exam / Review / Handouts in one row on phones, with short labels */
+.sv-dash-actions .sv-short { display: none; }
+@media (max-width: 599px) {
+  .sv-dash-actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .sv-dash-actions .btn { width: 100%; min-width: 0; margin: 0; padding-left: 6px; padding-right: 6px; justify-content: center; text-align: center; white-space: nowrap; letter-spacing: .02em; }
+  .sv-dash-actions .sv-long { display: none; }
+  .sv-dash-actions .sv-short { display: inline; }
+}
