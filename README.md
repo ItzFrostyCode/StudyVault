@@ -36,6 +36,15 @@ the build stops if anything in it is not in the PDF. A newly added handout has a
 
 Text is extracted automatically, so check **Open PDF** if a question reads oddly.
 
+## Listen
+
+**Listen** in the Reviewer and in **Read handout** reads aloud with the device's own voice (free, works offline with a
+built-in voice). It starts at what is on screen, highlights what it is reading, and tapping a question or paragraph
+reads from there. Brackets, acronym-only asides, citations, bullets and symbols are not read out; blanks are read as
+"blank", and an acronym's full form is said the first time it comes up. When answers are hidden, it waits a few
+seconds before saying the answer. Speed and voice are in the player; "Natural", "Premium" or "Enhanced" voices sound
+the most human (Edge has Natural voices; on a Mac or iPhone, download one under Settings → Accessibility → Spoken Content).
+
 ## Install as an app
 
 Open StudyVault from a web address (GitHub Pages, or `python3 -m http.server` locally), then go to

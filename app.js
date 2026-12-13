@@ -228,6 +228,7 @@
     var panelOpen = false, shown = {};
 
     function draw() {
+      sayStop();
       var list = base.filter(function (h) { return !reviewState.term || h.term === reviewState.term; });
       var progress = load('progress', {}), questions = poolOf(list), n = 0;
       var h = '<div class="page page-review"><div class="rv-bar" id="rvBar"><div class="rv-row">' +
@@ -244,7 +245,8 @@
       if (terms.length > 1) h += '<div class="src-terms sv-card-terms" role="group" aria-label="Term">' + [''].concat(terms).map(function (t) {
         return '<button type="button" data-tab="' + t + '" aria-pressed="' + (reviewState.term === t) + '">' + (t || 'All') + '</button>';
       }).join('') + '</div>';
-      h += '<div class="btn-row"><button type="button" class="btn btn-primary" data-exam>Take exam (' + questions.length + ')</button></div></header>';
+      h += '<div class="btn-row"><button type="button" class="btn btn-primary" data-exam>Take exam (' + questions.length + ')</button>' +
+        '<button type="button" class="btn btn-ghost sv-listen" id="rvListen">' + sayIcon('listen', 18) + '<span>Listen</span></button></div></header>';
 
       list.forEach(function (x) {
         h += '<section class="sv-group" id="g-' + x.id + '"><h2 class="section-title">' + esc(x.title) + '</h2><p class="rv-sub">' + esc(where(x)) + ' · ' + handoutBtnHtml(x.id, 1, '', '', 'Read handout', 'Back to reviewer') + '</p><ol class="rv-list">' +
@@ -266,6 +268,7 @@
     function bind(list) {
       byId('rvBack').onclick = function () { go('#/'); };
       byId('rvFilter').onclick = function () { panel(!panelOpen); };
+      byId('rvListen').onclick = function () { var items = reviewSayItems(); sayStart(items, firstOnScreen(items, byId('rvBar'))); };
       byId('rvHide').onchange = function () { reviewState.hide = this.checked; shown = {}; var y = window.scrollY; draw(); window.scrollTo(0, y); panel(true); };
       function applySearch(val) {
         var term = val.trim().toLowerCase(), any = false;
@@ -297,16 +300,16 @@
     }
     draw();
   }
-  function tableHtml(rows, note, page, h) {
+  function tableHtml(rows, note, page, h, sayKey) {
     // 3+ columns of long text or long headings: shown as labelled cards on phones instead of a cramped grid
     var cards = rows[0].length > 2 && (rows[0].join('').length > 40 || rows.some(function (r) { return r.some(function (c) { return c.length > 40; }); }));
-    return '<div class="sv-table-wrap" role="region" aria-label="Table" tabindex="0"' + (page ? ' data-page="' + page + '"' : '') + '><table class="sv-table' + (cards ? ' cards' : '') + '"><thead><tr>' +
+    return '<div class="sv-table-wrap" role="region" aria-label="Table" tabindex="0"' + (page ? ' data-page="' + page + '"' : '') + (sayKey ? ' data-say-key="' + sayKey + '"' : '') + '><table class="sv-table' + (cards ? ' cards' : '') + '"><thead><tr>' +
       rows[0].map(function (c) { return '<th scope="col">' + acr(c, h) + '</th>'; }).join('') + '</tr></thead><tbody>' +
       rows.slice(1).map(function (r) { return '<tr>' + r.map(function (c, i) { return '<td data-label="' + esc(rows[0][i] || '') + '">' + acr(c, h) + '</td>'; }).join('') + '</tr>'; }).join('') +
       '</tbody></table></div>' + (note ? '<p class="muted small sv-table-note"' + (page ? ' data-page="' + page + '"' : '') + '>' + esc(note) + '</p>' : '');
   }
-  function figureHtml(b, h) {
-    return '<figure class="sv-fig" data-page="' + b.p + '"><figcaption><span class="sv-fig-tag">Figure, in words</span>' + acr(b.c, h) + '</figcaption><p>' + acr(b.x, h) + '</p></figure>';
+  function figureHtml(b, h, sayKey) {
+    return '<figure class="sv-fig" data-page="' + b.p + '"' + (sayKey ? ' data-say-key="' + sayKey + '"' : '') + '><figcaption><span class="sv-fig-tag">Figure, in words</span>' + acr(b.c, h) + '</figcaption><p>' + acr(b.x, h) + '</p></figure>';
   }
   // For a question read off a figure: what that figure shows, so the answer can be checked without the PDF.
   function figureNoteHtml(q) {
@@ -321,10 +324,10 @@
     }).join('') + '</div>';
   }
   function blocksHtml(x) {
-    return x.blocks.map(function (b) {
-      if (b.t === 't') return tableHtml(b.r, b.n, b.p, x);
-      if (b.t === 'f') return figureHtml(b, x);
-      var pa = b.p ? ' data-page="' + b.p + '"' : '';
+    return x.blocks.map(function (b, i) {
+      if (b.t === 't') return tableHtml(b.r, b.n, b.p, x, 'b' + i);
+      if (b.t === 'f') return figureHtml(b, x, 'b' + i);
+      var pa = (b.p ? ' data-page="' + b.p + '"' : '') + ' data-say-key="b' + i + '"';
       return b.t === 'h' ? '<h3' + pa + '>' + acr(b.x, x) + '</h3>' : '<p' + pa + (b.t === 'b' ? ' class="l' + b.l + '"' : '') + '>' + acr(b.x, x) + '</p>';
     }).join('') + '<p class="muted small">Text extracted from the handout, with tables rebuilt from it and each figure described in words.</p>';
   }
@@ -340,6 +343,7 @@
           '<div class="sv-read-top">' +
             '<button type="button" class="btn btn-ghost btn-sm" id="readBack">← ' + esc(backLabel) + '</button>' +
             '<div class="sv-read-actions">' +
+              '<button type="button" class="btn btn-ghost btn-sm sv-listen" id="readListen">' + sayIcon('listen', 18) + '<span>Listen</span></button>' +
               '<button type="button" class="sv-ho-x" id="readClose" aria-label="Close handout">✕</button>' +
             '</div>' +
           '</div>' +
@@ -372,6 +376,10 @@
       }
     }
     byId('readBack').onclick = byId('readClose').onclick = leaveReader;
+    byId('readListen').onclick = function () {
+      var items = readerSayItems(x);
+      sayStart(items, firstOnScreen(items, root.querySelector('.sv-read-bar')));
+    };
     byId('hoPrevHit').onclick = function () { stepHandoutMatch(-1); };
     byId('hoNextHit').onclick = function () { stepHandoutMatch(1); };
     var timer = null;
@@ -1036,10 +1044,277 @@
   audio.onplay = audio.onpause = musicState;
   musicState();
 
+  // ------------------------------------------------------------ Listen: the device's own voice reads the reviewer or a handout aloud.
+  // Text is cleaned for the ear first: brackets, acronym-only asides, bullets and symbols are never read out,
+  // blanks are read as "blank", and an acronym gets its full form spoken the first time it comes up.
+  var synth = window.speechSynthesis || null;
+  var say = { items: [], i: 0, c: 0, chunks: null, playing: false, gen: 0, timer: 0, u: null, bar: null, lit: null };
+  var NOVELTY = /^(albert|bad news|bahh|bells|boing|bubbles|cellos|good news|jester|organ|pipe organ|superstar|trinoids|whisper|wobble|zarvox|deranged|hysterical|fred|junior|ralph|kathy|grandma|grandpa|rocko|eddy|flo|reed|sandy|shelley)\b/i;
+  function voiceScore(v) {
+    if (!/^en([-_]|$)/i.test(v.lang)) return 0;
+    if (NOVELTY.test(v.name)) return 1;
+    var n = v.name, s = 2;
+    if (/natural|neural/i.test(n)) s += 100;
+    if (/premium|enhanced/i.test(n)) s += 80;
+    if (/google/i.test(n)) s += 60;
+    if (/samantha|\bava\b|allison|susan|\bzoe\b|karen|daniel|moira|tessa|serena|\baria\b|jenny|\bguy\b|libby|sonia|natasha|rosa|james/i.test(n)) s += 30;
+    if (/[-_]PH$/i.test(v.lang)) s += 12; else if (/[-_]US$/i.test(v.lang)) s += 10; else if (/[-_](GB|AU|IE|CA|NZ)$/i.test(v.lang)) s += 6;
+    return s;
+  }
+  function voiceList() {
+    return synth ? synth.getVoices().filter(function (v) { return voiceScore(v) > 1; }).sort(function (a, b) { return voiceScore(b) - voiceScore(a) || a.name.localeCompare(b.name); }) : [];
+  }
+  // An online voice (Google, Microsoft "Online") fails without internet; it is skipped once it fails, and offline from the start.
+  var badVoice = {};
+  function voiceOk(v) { return !badVoice[v.name] && (v.localService || navigator.onLine !== false); }
+  function pickVoice() {
+    var list = voiceList(), want = load('voice', '');
+    return list.filter(function (v) { return v.name === want && voiceOk(v); })[0] || list.filter(voiceOk)[0] || null;
+  }
+
+  // One aside in brackets: dropped when it is only an acronym, a list label or a blank; otherwise read as a pause-aside.
+  function aside(m, inner) {
+    var t = inner.trim(), words = t.replace(/\b(and|or)\b|[,;]/g, ' ').split(/\s+/).filter(Boolean);
+    if (!words.length || /^[\s_.…-]*$/.test(t) || /^[A-Za-z0-9]{1,2}\.?$/.test(t)) return ' ';
+    if (/^[A-Z][^()]*,\s*(?:19|20)\d\d[a-z]?$|^(?:see|cf\.?)\s/i.test(t)) return ' '; // citation "(Cornell, 2022)" or "(see ...)"
+    if (words.every(function (w) { return /[A-Z].*[A-Z0-9]/.test(w) && !/\s/.test(w); })) return ' ';
+    return ', ' + t + ', ';
+  }
+  function sayText(text, h, done, avoid) {
+    var s = String(text == null ? '' : text);
+    s = s.replace(/https?:\/\/\S+|www\.\S+|\S+@\S+\.[a-z]{2,}/gi, ' ')
+      .replace(/²/g, ' squared').replace(/³/g, ' cubed').replace(/√\s*/g, ' square root of ').replace(/θ/g, ' theta ').replace(/π/g, ' pi ')
+      .replace(/°/g, ' degrees').replace(/≈/g, ' about ').replace(/[®™©′″]/g, '')
+      .normalize('NFKC')
+      .replace(/\be\.\s?g\.,?/gi, 'for example,').replace(/\bi\.\s?e\.,?/gi, 'that is,').replace(/\betc\./gi, 'and so on.').replace(/\bvs\.?(?=\s)/gi, 'versus')
+      .replace(/_{2,}/g, ' blank ').replace(/…|\.{3,}/g, ', ');
+    for (var k = 0; k < 4; k++) s = s.replace(/\(([^()]*)\)|\[([^\[\]]*)\]|\{([^{}]*)\}|〈([^〈〉]*)〉|⟨([^⟨⟩]*)⟩/g, function (m, a, b, c, d, e) { return aside(m, a || b || c || d || e || ''); });
+    s = s.replace(/[()\[\]{}〈〉⟨⟩]/g, ', ')
+      .replace(/\s*(?:→|->|=>|⇒)\s*/g, ' to ').replace(/\s*(?:↔|<->)\s*/g, ' to and from ')
+      .replace(/(\d)\s*[–—-]\s*(?=\d)/g, '$1 to ').replace(/−\s*/g, ' minus ')
+.replace(/([A-Za-z])#/g, '$1 sharp')
+      .replace(/\s*&\s*/g, ' and ').replace(/\s*=\s*/g, ' equals ').replace(/\s*\+\s*/g, ' plus ')
+      .replace(/\band\s*\/\s*or\b/gi, 'and or').replace(/([a-z])\s*\/\s*(?=[a-z])/g, '$1 or ').replace(/\/(?!\d)|(?<!\d)\//g, ' ')
+      .replace(/\s+[–—-]+\s+|[–—]+|\s*\|\s*/g, ', ')
+      .replace(/(\w)[’‘'](\w)/g, "$1'$2").replace(/["“”‘’`]/g, '').replace(/'(?!\w)|(^|\s)'/g, '$1')
+      .replace(/[*#~^<>•◦▪●■□►▶✓✔✗_\\]/g, ' ')
+      .replace(/\s+/g, ' ').replace(/\s+([,.;:!?])/g, '$1').replace(/,\s*([;:])/g, '$1').replace(/([,;:])(?:\s*[,;:])+/g, '$1').replace(/,(\s*[.!?])/g, '$1')
+      .replace(/^[\s,.;:!?-]+/, '').trim();
+    var re = h && acrPattern(h);
+    if (!re || !done) return s;
+    var flat = squashText(s), out = '', last = 0, m;
+    re.lastIndex = 0;
+    while ((m = re.exec(s))) {
+      var key = m[2], full = h.acr[key], end = m.index + m[1].length + key.length + m[3].length + m[4].length, sf = squashText(full);
+      if (done[key]) continue;
+      done[key] = 1;
+      if (flat.indexOf(sf) !== -1) continue;
+      if (avoid && avoid.some(function (a) { return a && (a.indexOf(sf) !== -1 || (a.length > 3 && sf.indexOf(a) !== -1)); })) continue;
+      out += s.slice(last, end) + ', ' + sayText(m[3] ? pluralOf(full) : full) + ',';
+      last = end;
+    }
+    return (out + s.slice(last)).replace(/,(\s*[,.;:!?])/g, '$1');
+  }
+  function sentence(s) { s = String(s || '').trim(); return !s || /[.!?:]$/.test(s) ? s : s + '.'; }
+  function spokenList(list) { return list.length < 2 ? list.join('') : list.slice(0, -1).join(', ') + ', and ' + list[list.length - 1]; }
+  // Sentences, with long ones split at commas: some browsers stop a single long utterance part-way.
+  function chunkText(text) {
+    var out = [];
+    String(text).split(/(?<=[.!?])\s+(?=[A-Z0-9])/).forEach(function (s) {
+      if (s.length <= 220) { if (s.trim()) out.push(s); return; }
+      var cur = '';
+      s.split(/(?<=[,;:])\s+/).forEach(function (p) { if (cur && (cur + ' ' + p).length > 200) { out.push(cur); cur = p; } else cur = cur ? cur + ' ' + p : p; });
+      if (cur) out.push(cur);
+    });
+    return out;
+  }
+  function chunksOf(item) {
+    var out = [];
+    item.parts().forEach(function (p) {
+      chunkText(p.t || '').forEach(function (t, k) { out.push({ t: t, wait: k ? 0 : p.wait || 0, on: k ? null : p.on }); });
+    });
+    return out;
+  }
+  function sayLight(item) {
+    if (say.lit) say.lit.classList.remove('sv-speaking');
+    var el = item && item.el();
+    say.lit = el || null;
+    if (!el) return;
+    el.classList.add('sv-speaking');
+    var r = el.getBoundingClientRect();
+    if (r.top < 90 || r.bottom > window.innerHeight - 110) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }
+  function sayNext() {
+    if (!say.playing) return;
+    var gen = ++say.gen, item = say.items[say.i];
+    if (!item) { sayStop(); toast('Finished reading.', 'info'); return; }
+    if (!say.chunks) { say.chunks = chunksOf(item); say.c = 0; sayLight(item); sayBarState(); }
+    if (say.c >= say.chunks.length) {
+      say.i++; say.chunks = null;
+      say.timer = setTimeout(function () { if (gen === say.gen) sayNext(); }, item.gap || 400);
+      return;
+    }
+    var ch = say.chunks[say.c];
+    say.timer = setTimeout(function () {
+      if (gen !== say.gen) return;
+      if (ch.on) ch.on();
+      var u = new SpeechSynthesisUtterance(ch.t), v = pickVoice();
+      if (v) { u.voice = v; u.lang = v.lang; } else u.lang = 'en-US';
+      u.rate = +load('rate', 1) || 1;
+      u.onend = function () { if (gen === say.gen) { say.c++; sayNext(); } };
+      u.onerror = function (e) {
+        if (gen !== say.gen || e.error === 'interrupted' || e.error === 'canceled') return;
+        if (e.error === 'not-allowed') { sayPlay(false); toast('Tap play to start reading.', 'info'); return; }
+        if (v && /network|synthesis|voice|unavailable/.test(e.error || '') && !badVoice[v.name]) { badVoice[v.name] = 1; sayNext(); return; } // same sentence, next voice
+        say.c++; sayNext();
+      };
+      say.u = u; // kept so the browser does not drop it (and its onend) mid-sentence
+      synth.speak(u);
+    }, ch.wait || 0);
+  }
+  function sayHalt() { say.gen++; clearTimeout(say.timer); if (synth) synth.cancel(); }
+  function sayPlay(on) { say.playing = on; sayHalt(); if (on) sayNext(); sayBarState(); audio.volume = on ? 0.1 : 0.35; }
+  function sayGo(i) {
+    if (i < 0 || i >= say.items.length) return;
+    say.i = i; say.chunks = null; say.c = 0;
+    if (say.playing) sayPlay(true); else { sayLight(say.items[i]); sayBarState(); }
+  }
+  function sayStop() {
+    if (!say.items.length && !say.bar) return;
+    say.playing = false; sayHalt(); say.items = []; say.chunks = null;
+    if (say.lit) say.lit.classList.remove('sv-speaking');
+    say.lit = null;
+    if (say.bar) say.bar.remove();
+    say.bar = null;
+    document.body.classList.remove('sv-saying');
+    audio.volume = 0.35;
+  }
+  function sayStart(items, from) {
+    if (!synth || !window.SpeechSynthesisUtterance) { toast('This browser cannot read aloud. Try Chrome, Edge or Safari.', 'warn'); return; }
+    if (!items.length) { toast('Nothing to read here.', 'warn'); return; }
+    sayStop();
+    say.items = items; say.i = Math.max(0, Math.min(from || 0, items.length - 1));
+    sayBarBuild();
+    sayPlay(true);
+  }
+  // Index of the first item still on screen, so listening starts where the reader is.
+  function firstOnScreen(items, topEl) {
+    var top = topEl ? topEl.getBoundingClientRect().bottom : 0;
+    for (var i = 0; i < items.length; i++) { var el = items[i].el(); if (el && el.getBoundingClientRect().bottom > top + 8) return i; }
+    return 0;
+  }
+  var SAY_ICON = {
+    play: '<path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/>',
+    pause: '<path d="M7.5 5.5h3v13h-3zM13.5 5.5h3v13h-3z" fill="currentColor"/>',
+    prev: '<path d="M6 5.5v13M18 5.5v13L9 12z" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>',
+    next: '<path d="M18 5.5v13M6 5.5v13L15 12z" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>',
+    stop: '<path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
+    listen: '<path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor"/><path d="M16 8.5a5 5 0 010 7M18.5 6a8.5 8.5 0 010 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>'
+  };
+  function sayIcon(name, size) { return '<svg viewBox="0 0 24 24" width="' + (size || 20) + '" height="' + (size || 20) + '" aria-hidden="true">' + SAY_ICON[name] + '</svg>'; }
+  var SPEEDS = [0.8, 0.9, 1, 1.1, 1.25, 1.5];
+  function voiceOptions() {
+    var list = voiceList(), cur = pickVoice();
+    if (!list.length) return '<option value="">Default voice</option>';
+    return list.map(function (v) {
+      return '<option value="' + esc(v.name) + '"' + (cur && v.name === cur.name ? ' selected' : '') + '>' + esc(v.name.replace(/^(Microsoft|Google|Apple)\s+/, '').replace(/\s*-\s*English.*$/, '') + ' · ' + v.lang.replace('_', '-')) + '</option>';
+    }).join('');
+  }
+  function sayBarBuild() {
+    var rate = +load('rate', 1) || 1, bar = document.createElement('div');
+    bar.className = 'sv-say';
+    bar.setAttribute('role', 'region');
+    bar.setAttribute('aria-label', 'Read aloud');
+    bar.innerHTML = '<span class="sv-say-now" id="sayNow" aria-live="off"></span>' +
+      '<div class="sv-say-btns"><button type="button" class="sv-say-btn" data-say="prev" aria-label="Previous">' + sayIcon('prev', 18) + '</button>' +
+      '<button type="button" class="sv-say-btn sv-say-main" data-say="play" aria-label="Pause"></button>' +
+      '<button type="button" class="sv-say-btn" data-say="next" aria-label="Next">' + sayIcon('next', 18) + '</button></div>' +
+      '<label class="visually-hidden" for="sayRate">Reading speed</label><select id="sayRate" class="sv-say-sel">' +
+      SPEEDS.map(function (r) { return '<option value="' + r + '"' + (r === rate ? ' selected' : '') + '>' + r + '×</option>'; }).join('') + '</select>' +
+      '<label class="visually-hidden" for="sayVoice">Voice</label><select id="sayVoice" class="sv-say-sel sv-say-voice">' + voiceOptions() + '</select>' +
+      '<button type="button" class="sv-say-btn" data-say="stop" aria-label="Stop reading">' + sayIcon('stop', 18) + '</button>';
+    document.body.appendChild(bar);
+    document.body.classList.add('sv-saying');
+    say.bar = bar;
+    bar.onclick = function (e) {
+      var b = e.target.closest('[data-say]');
+      if (!b) return;
+      var act = b.getAttribute('data-say');
+      if (act === 'play') sayPlay(!say.playing);
+      else if (act === 'prev') sayGo(say.c > 1 || !say.chunks ? say.i : say.i - 1);
+      else if (act === 'next') sayGo(say.i + 1);
+      else sayStop();
+    };
+    byId('sayRate').onchange = function () { save('rate', +this.value); if (say.playing) sayPlay(true); };
+    byId('sayVoice').onchange = function () { save('voice', this.value); if (say.playing) sayPlay(true); };
+  }
+  function sayBarState() {
+    if (!say.bar) return;
+    var b = say.bar.querySelector('[data-say="play"]');
+    b.innerHTML = sayIcon(say.playing ? 'pause' : 'play', 22);
+    b.setAttribute('aria-label', say.playing ? 'Pause' : 'Play');
+    var item = say.items[say.i];
+    byId('sayNow').textContent = item ? item.label + ' · ' + (say.i + 1) + ' of ' + say.items.length : '';
+  }
+  if (synth && 'onvoiceschanged' in synth) synth.addEventListener('voiceschanged', function () { var sel = byId('sayVoice'); if (sel) sel.innerHTML = voiceOptions(); });
+  // While listening, tapping a question or paragraph reads from there.
+  document.addEventListener('click', function (e) {
+    if (!say.items.length || !e.target.closest || e.target.closest('button, a, input, select, label, .sv-say')) return;
+    if (window.getSelection && String(window.getSelection())) return;
+    var el = e.target.closest('[data-say-key]');
+    if (!el) return;
+    var key = el.getAttribute('data-say-key');
+    for (var i = 0; i < say.items.length; i++) if (say.items[i].key === key) { sayGo(i); if (!say.playing) sayPlay(true); return; }
+  });
+  window.addEventListener('pagehide', sayStop);
+
+  function reviewSayItems() {
+    var out = [], seen = {};
+    each('.page-review .rv-q', function (li) {
+      if (li.hidden || li.closest('.sv-group[hidden]')) return;
+      var id = li.getAttribute('data-qid'), q = Q[id], num = (li.querySelector('.rv-num') || {}).textContent || '';
+      if (!q) return;
+      li.setAttribute('data-say-key', id);
+      out.push({
+        key: id, label: q.h.title, gap: 700,
+        el: function () { return root.querySelector('.rv-q[data-qid="' + id + '"]'); },
+        parts: function () {
+          var done = seen[q.h.id] || (seen[q.h.id] = {}), answers = [].concat(q.a).map(function (a) { return sayText(a, q.h, done); });
+          var hidden = !!root.querySelector('.rv-q[data-qid="' + id + '"] [data-reveal]');
+          return [
+            { t: 'Number ' + num.replace(/\D/g, '') + '. ' + sentence(sayText(q.q, q.h, done, avoidOf(q))) },
+            { t: (q.k === 'enum' ? 'The answers are: ' + spokenList(answers) : 'Answer: ' + answers[0]) + '.', wait: hidden ? 3000 : 450,
+              on: function () { var b = root.querySelector('.rv-q[data-qid="' + id + '"] [data-reveal]'); if (b) b.click(); } }
+          ];
+        }
+      });
+    });
+    return out;
+  }
+  function readerSayItems(x) {
+    var done = {}, doc = root.querySelector('.sv-doc');
+    return x.blocks.map(function (b, i) {
+      return {
+        key: 'b' + i, label: 'Page ' + (b.p || 1), gap: b.t === 'h' ? 550 : 350,
+        el: function () { return doc && doc.querySelector('[data-say-key="b' + i + '"]'); },
+        parts: function () {
+          if (b.t === 'f') return [{ t: 'Figure. ' + sentence(sayText(b.c, x, done)) + ' ' + sentence(sayText(b.x, x, done)) }];
+          if (b.t !== 't') return [{ t: sentence(sayText(b.x, x, done)) }];
+          var head = b.r[0].map(function (c) { return sayText(c, x, done); });
+          var rows = b.r.slice(1).map(function (r) {
+            return { t: r.map(function (c, k) { var v = sayText(c, x, done); return !v ? '' : head[k] && head[k] !== v ? sentence(head[k] + ': ' + v) : sentence(v); }).join(' '), wait: 300 };
+          });
+          return [{ t: 'Table: ' + sentence(spokenList(head.filter(Boolean))) }].concat(rows, b.n ? [{ t: sentence(sayText(b.n, x, done)), wait: 300 }] : []);
+        }
+      };
+    });
+  }
+
   function render() {
     var parts = (location.hash || '#/').replace(/^#\/?/, '').split('/').filter(Boolean);
     var path = parts.join('/'), name = parts[0] || 'dashboard';
     document.onkeydown = null;
+    sayStop();
     menu(false);
     document.body.setAttribute('data-route', name === 'read' ? 'review' : name);
     Array.prototype.forEach.call(document.querySelectorAll('[data-nav]'), function (a) {

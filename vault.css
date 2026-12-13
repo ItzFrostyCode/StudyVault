@@ -284,3 +284,28 @@ mark.sv-hl.active {
 .sv-fig-note { margin: 0.75rem 0; padding: 0.7rem 0.85rem; border-left: 4px solid var(--c-blue); border-radius: 8px; background: var(--c-blue-tint); }
 .sv-fig-note-head { font-size: 0.72rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--c-text-2); margin: 0 0 0.3rem; }
 .sv-fig-note p + p { margin-top: 0.4rem; }
+
+/* Listen: read-aloud player pinned to the bottom, and the item being read */
+.sv-listen { display: inline-flex; align-items: center; gap: 6px; }
+.sv-speaking { background: color-mix(in srgb, var(--accent-blue) 14%, transparent); box-shadow: -3px 0 0 var(--accent-blue); border-radius: 6px; transition: background .2s ease; }
+.sv-doc p.sv-speaking, .sv-doc h3.sv-speaking { padding-right: 6px; }
+.sv-say {
+  position: fixed; z-index: 1500; left: 50%; transform: translateX(-50%);
+  bottom: calc(10px + env(safe-area-inset-bottom));
+  width: min(640px, calc(100vw - 16px)); box-sizing: border-box;
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: center;
+  padding: 8px 10px; border-radius: 14px;
+  background: var(--surface-elevated); color: var(--text-primary);
+  border: 1px solid var(--border-primary); box-shadow: 0 8px 28px rgba(0, 0, 0, .28);
+}
+.sv-say-now { flex: 1 1 100%; text-align: center; font-size: .8rem; font-weight: 600; color: var(--text-secondary); }
+.sv-say-btns { display: flex; align-items: center; gap: 4px; }
+.sv-say-btn { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; border: 0; border-radius: 50%; background: transparent; color: inherit; cursor: pointer; }
+.sv-say-btn:hover { background: var(--surface-hover); }
+.sv-say-main { width: 48px; height: 48px; background: var(--btn-primary); color: var(--text-on-primary); }
+.sv-say-main:hover { background: var(--btn-primary); filter: brightness(1.08); }
+.sv-say-sel { height: 36px; font: inherit; font-size: .85rem; color: inherit; background: var(--surface-primary); border: 1px solid var(--border-primary); border-radius: 8px; padding: 0 6px; }
+.sv-say-voice { max-width: 190px; }
+@media (min-width: 600px) { .sv-say-now { flex: 0 1 auto; text-align: left; margin-right: auto; } }
+body.sv-saying .page { padding-bottom: 130px; }
+body.sv-saying .toast-root { bottom: 130px; }
