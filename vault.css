@@ -285,27 +285,58 @@ mark.sv-hl.active {
 .sv-fig-note-head { font-size: 0.72rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--c-text-2); margin: 0 0 0.3rem; }
 .sv-fig-note p + p { margin-top: 0.4rem; }
 
-/* Listen: read-aloud player pinned to the bottom, and the item being read */
+/* Listen: read-aloud player docked at the bottom, and the item being read */
 .sv-listen { display: inline-flex; align-items: center; gap: 6px; }
-.sv-speaking { background: color-mix(in srgb, var(--accent-blue) 14%, transparent); box-shadow: -3px 0 0 var(--accent-blue); border-radius: 6px; transition: background .2s ease; }
+/* tint spills 8px left (no layout shift), with a blue edge */
+.sv-speaking { --say-tint: color-mix(in srgb, var(--accent-blue) 14%, transparent); background: var(--say-tint); box-shadow: -8px 0 0 var(--say-tint), -11px 0 0 var(--accent-blue); border-radius: 0 6px 6px 0; transition: background .2s ease; }
+.rv-q.sv-speaking { box-shadow: inset 4px 0 0 var(--accent-blue); border-radius: inherit; }
 .sv-doc p.sv-speaking, .sv-doc h3.sv-speaking { padding-right: 6px; }
 .sv-say {
   position: fixed; z-index: 1500; left: 50%; transform: translateX(-50%);
-  bottom: calc(10px + env(safe-area-inset-bottom));
-  width: min(640px, calc(100vw - 16px)); box-sizing: border-box;
-  display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: center;
-  padding: 8px 10px; border-radius: 14px;
+  bottom: calc(12px + env(safe-area-inset-bottom));
+  width: min(560px, calc(100vw - 20px)); box-sizing: border-box;
+  border-radius: 16px; overflow: hidden;
   background: var(--surface-elevated); color: var(--text-primary);
-  border: 1px solid var(--border-primary); box-shadow: 0 8px 28px rgba(0, 0, 0, .28);
+  border: 1px solid var(--border-primary); box-shadow: 0 10px 30px rgba(0, 0, 0, .3);
 }
-.sv-say-now { flex: 1 1 100%; text-align: center; font-size: .8rem; font-weight: 600; color: var(--text-secondary); }
-.sv-say-btns { display: flex; align-items: center; gap: 4px; }
-.sv-say-btn { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; border: 0; border-radius: 50%; background: transparent; color: inherit; cursor: pointer; }
-.sv-say-btn:hover { background: var(--surface-hover); }
-.sv-say-main { width: 48px; height: 48px; background: var(--btn-primary); color: var(--text-on-primary); }
-.sv-say-main:hover { background: var(--btn-primary); filter: brightness(1.08); }
-.sv-say-sel { height: 36px; font: inherit; font-size: .85rem; color: inherit; background: var(--surface-primary); border: 1px solid var(--border-primary); border-radius: 8px; padding: 0 6px; }
-.sv-say-voice { max-width: 190px; }
-@media (min-width: 600px) { .sv-say-now { flex: 0 1 auto; text-align: left; margin-right: auto; } }
-body.sv-saying .page { padding-bottom: 130px; }
-body.sv-saying .toast-root { bottom: 130px; }
+.sv-say-track { height: 3px; background: color-mix(in srgb, var(--text-primary) 10%, transparent); }
+.sv-say-track span { display: block; height: 100%; width: 0; background: var(--accent-blue); transition: width .3s ease; }
+.sv-say-row { display: flex; align-items: center; gap: 2px; padding: 8px 8px 8px 14px; }
+.sv-say-info { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; margin-right: 4px; }
+.sv-say-title { font-size: .92rem; font-weight: 600; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sv-say-count { font-size: .78rem; line-height: 1.2; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.sv-say-btn { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.sv-say-btn:hover:not(:disabled) { background: var(--surface-hover); }
+.sv-say-btn:disabled { opacity: .35; cursor: default; }
+.sv-say-btn:focus-visible { outline: 2px solid var(--accent-blue); outline-offset: 1px; }
+.sv-say-main { width: 46px; height: 46px; margin: 0 2px; background: var(--btn-primary); color: var(--text-on-primary); }
+.sv-say-main:hover:not(:disabled) { background: var(--btn-primary); filter: brightness(1.08); }
+.sv-say-rate { width: auto; min-width: 44px; height: 32px; padding: 0 8px; margin-left: 2px; border-radius: 999px; border: 1px solid var(--border-primary); font-size: .8rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.sv-say-rate[aria-expanded="true"] { background: var(--btn-primary); border-color: var(--btn-primary); color: var(--text-on-primary); }
+.sv-say-close { width: 36px; height: 36px; color: var(--text-secondary); }
+.sv-say-sheet { padding: 14px 14px 12px; border-bottom: 1px solid var(--border-primary); }
+.sv-say-sheet[hidden] { display: none; }
+.sv-say-sheet-label { display: block; margin: 0 0 8px; font-size: .75rem; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--text-secondary); }
+.sv-say-speeds { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; margin-bottom: 14px; }
+.sv-say-speeds button { height: 38px; padding: 0; border: 1px solid var(--border-primary); border-radius: 10px; background: transparent; color: inherit; font: inherit; font-size: .88rem; font-weight: 600; cursor: pointer; font-variant-numeric: tabular-nums; }
+.sv-say-speeds button[aria-pressed="true"] { background: var(--btn-primary); border-color: var(--btn-primary); color: var(--text-on-primary); }
+.sv-say-voice { width: 100%; height: 42px; box-sizing: border-box; font: inherit; font-size: .95rem; color: inherit; background: var(--surface-primary); border: 1px solid var(--border-primary); border-radius: 10px; padding: 0 10px; }
+@media (max-width: 599px) {
+  .sv-say { width: calc(100vw - 16px); bottom: calc(8px + env(safe-area-inset-bottom)); }
+  .sv-say-row { padding: 6px 4px 6px 12px; }
+  .sv-say-btn { width: 38px; height: 38px; }
+  .sv-say-main { width: 44px; height: 44px; }
+  .sv-say-close { width: 34px; }
+}
+@media (max-width: 359px) { .sv-say-btn[data-say="prev"] { display: none; } }
+body.sv-saying .page { padding-bottom: 110px; }
+body.sv-saying .toast-root { bottom: calc(96px + env(safe-area-inset-bottom)); }
+
+/* Reviewer header on phones: term chips in one line, Take exam and Listen side by side */
+@media (max-width: 599px) {
+  .page-review .rv-head .sv-card-terms { flex-wrap: nowrap; overflow-x: auto; gap: 6px; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+  .page-review .rv-head .sv-card-terms::-webkit-scrollbar { display: none; }
+  .page-review .rv-head .sv-card-terms button { flex: 1 0 auto; padding: 0 10px; white-space: nowrap; }
+  .page-review .rv-head .btn-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .page-review .rv-head .btn-row .btn { width: 100%; min-width: 0; justify-content: center; padding-left: 8px; padding-right: 8px; white-space: nowrap; }
+}

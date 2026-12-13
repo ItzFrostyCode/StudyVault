@@ -1220,32 +1220,55 @@
       return '<option value="' + esc(v.name) + '"' + (cur && v.name === cur.name ? ' selected' : '') + '>' + esc(v.name.replace(/^(Microsoft|Google|Apple)\s+/, '').replace(/\s*-\s*English.*$/, '') + ' · ' + v.lang.replace('_', '-')) + '</option>';
     }).join('');
   }
+  // Player: one row docked at the bottom (what is being read, prev / play / next, settings, close),
+  // with a thin progress line on top. Speed and voice sit in a small sheet above it, opened by the settings button.
   function sayBarBuild() {
     var rate = +load('rate', 1) || 1, bar = document.createElement('div');
     bar.className = 'sv-say';
     bar.setAttribute('role', 'region');
     bar.setAttribute('aria-label', 'Read aloud');
-    bar.innerHTML = '<span class="sv-say-now" id="sayNow" aria-live="off"></span>' +
-      '<div class="sv-say-btns"><button type="button" class="sv-say-btn" data-say="prev" aria-label="Previous">' + sayIcon('prev', 18) + '</button>' +
-      '<button type="button" class="sv-say-btn sv-say-main" data-say="play" aria-label="Pause"></button>' +
-      '<button type="button" class="sv-say-btn" data-say="next" aria-label="Next">' + sayIcon('next', 18) + '</button></div>' +
-      '<label class="visually-hidden" for="sayRate">Reading speed</label><select id="sayRate" class="sv-say-sel">' +
-      SPEEDS.map(function (r) { return '<option value="' + r + '"' + (r === rate ? ' selected' : '') + '>' + r + '×</option>'; }).join('') + '</select>' +
-      '<label class="visually-hidden" for="sayVoice">Voice</label><select id="sayVoice" class="sv-say-sel sv-say-voice">' + voiceOptions() + '</select>' +
-      '<button type="button" class="sv-say-btn" data-say="stop" aria-label="Stop reading">' + sayIcon('stop', 18) + '</button>';
+    bar.innerHTML =
+      '<div class="sv-say-sheet" id="saySheet" hidden>' +
+        '<p class="sv-say-sheet-label" id="sayRateLabel">Speed</p>' +
+        '<div class="sv-say-speeds" role="group" aria-labelledby="sayRateLabel">' + SPEEDS.map(function (r) {
+          return '<button type="button" data-rate="' + r + '" aria-pressed="' + (r === rate) + '">' + r + '×</button>';
+        }).join('') + '</div>' +
+        '<label class="sv-say-sheet-label" for="sayVoice">Voice</label>' +
+        '<select id="sayVoice" class="sv-say-voice">' + voiceOptions() + '</select>' +
+      '</div>' +
+      '<div class="sv-say-track" aria-hidden="true"><span id="sayFill"></span></div>' +
+      '<div class="sv-say-row">' +
+        '<div class="sv-say-info"><span class="sv-say-title" id="sayTitle"></span><span class="sv-say-count" id="sayCount"></span></div>' +
+        '<button type="button" class="sv-say-btn" data-say="prev" aria-label="Previous">' + sayIcon('prev', 18) + '</button>' +
+        '<button type="button" class="sv-say-btn sv-say-main" data-say="play" aria-label="Pause"></button>' +
+        '<button type="button" class="sv-say-btn" data-say="next" aria-label="Next">' + sayIcon('next', 18) + '</button>' +
+        '<button type="button" class="sv-say-btn sv-say-rate" data-say="opts" aria-expanded="false" aria-controls="saySheet" aria-label="Speed and voice"><span id="sayRateNow">' + rate + '×</span></button>' +
+        '<button type="button" class="sv-say-btn sv-say-close" data-say="stop" aria-label="Stop reading">' + sayIcon('stop', 16) + '</button>' +
+      '</div>';
     document.body.appendChild(bar);
     document.body.classList.add('sv-saying');
     say.bar = bar;
+    function sheet(open) { byId('saySheet').hidden = !open; bar.querySelector('[data-say="opts"]').setAttribute('aria-expanded', String(open)); }
     bar.onclick = function (e) {
+      var r = e.target.closest('[data-rate]');
+      if (r) {
+        var v = +r.getAttribute('data-rate');
+        save('rate', v);
+        Array.prototype.forEach.call(bar.querySelectorAll('[data-rate]'), function (x) { x.setAttribute('aria-pressed', String(x === r)); });
+        byId('sayRateNow').textContent = v + '×';
+        if (say.playing) sayPlay(true);
+        return;
+      }
       var b = e.target.closest('[data-say]');
       if (!b) return;
       var act = b.getAttribute('data-say');
+      if (act === 'opts') { sheet(byId('saySheet').hidden); return; }
+      sheet(false);
       if (act === 'play') sayPlay(!say.playing);
       else if (act === 'prev') sayGo(say.c > 1 || !say.chunks ? say.i : say.i - 1);
       else if (act === 'next') sayGo(say.i + 1);
       else sayStop();
     };
-    byId('sayRate').onchange = function () { save('rate', +this.value); if (say.playing) sayPlay(true); };
     byId('sayVoice').onchange = function () { save('voice', this.value); if (say.playing) sayPlay(true); };
   }
   function sayBarState() {
@@ -1253,8 +1276,12 @@
     var b = say.bar.querySelector('[data-say="play"]');
     b.innerHTML = sayIcon(say.playing ? 'pause' : 'play', 22);
     b.setAttribute('aria-label', say.playing ? 'Pause' : 'Play');
-    var item = say.items[say.i];
-    byId('sayNow').textContent = item ? item.label + ' · ' + (say.i + 1) + ' of ' + say.items.length : '';
+    var item = say.items[say.i], n = say.items.length;
+    byId('sayTitle').textContent = item ? item.label : '';
+    byId('sayCount').textContent = item ? (say.playing ? '' : 'Paused · ') + (item.sub ? item.sub + ' · ' : '') + (say.i + 1) + ' of ' + n : '';
+    byId('sayFill').style.width = (n ? (say.i + 1) * 100 / n : 0) + '%';
+    say.bar.querySelector('[data-say="prev"]').disabled = say.i <= 0 && !say.chunks;
+    say.bar.querySelector('[data-say="next"]').disabled = say.i >= n - 1;
   }
   if (synth && 'onvoiceschanged' in synth) synth.addEventListener('voiceschanged', function () { var sel = byId('sayVoice'); if (sel) sel.innerHTML = voiceOptions(); });
   // While listening, tapping a question or paragraph reads from there.
@@ -1276,7 +1303,7 @@
       if (!q) return;
       li.setAttribute('data-say-key', id);
       out.push({
-        key: id, label: q.h.title, gap: 700,
+        key: id, label: q.h.title, sub: 'Question ' + num.replace(/\D/g, ''), gap: 700,
         el: function () { return root.querySelector('.rv-q[data-qid="' + id + '"]'); },
         parts: function () {
           var done = seen[q.h.id] || (seen[q.h.id] = {}), answers = [].concat(q.a).map(function (a) { return sayText(a, q.h, done); });
@@ -1295,7 +1322,7 @@
     var done = {}, doc = root.querySelector('.sv-doc');
     return x.blocks.map(function (b, i) {
       return {
-        key: 'b' + i, label: 'Page ' + (b.p || 1), gap: b.t === 'h' ? 550 : 350,
+        key: 'b' + i, label: x.title, sub: 'Page ' + (b.p || 1), gap: b.t === 'h' ? 550 : 350,
         el: function () { return doc && doc.querySelector('[data-say-key="b' + i + '"]'); },
         parts: function () {
           if (b.t === 'f') return [{ t: 'Figure. ' + sentence(sayText(b.c, x, done)) + ' ' + sentence(sayText(b.x, x, done)) }];
