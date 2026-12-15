@@ -525,7 +525,7 @@
     var list = chosen(selection()), prefs = load('prefs', { typed: false, shuffle: true });
     var h = '<div class="page narrow">' + head('Exam', 'Exam settings');
     if (load('quiz', null)) h += '<div class="notice notice-warn xs-active"><span><strong>Unfinished exam</strong> — starting a new one replaces it.</span><a class="btn btn-primary btn-sm" href="#/quiz">Resume</a></div>';
-    var pool = poolOf(list), more = detailCount(list), size = Math.min(EXAM_SIZE, pool.length);
+    var pool = poolOf(list), more = detailCount(list), size = pool.length; // every question by default; 10 / 20 / 35 / 50 are shortcuts
     if (!pool.length) { root.innerHTML = h + '<div class="empty-state"><p class="muted">No questions selected.</p><a class="btn btn-primary" href="#/handouts">Choose handouts</a></div></div>'; return; }
     function radio(value, text, on) { return '<label class="radio"><input type="radio" name="qType" value="' + value + '"' + (on ? ' checked' : '') + '> <span>' + text + '</span></label>'; }
     h += '<form class="panel exam-form" id="quizForm" novalidate><p class="xs-set">' + esc(label(list)) + '<br><strong>' + pool.length.toLocaleString() + (useDetail() ? ' questions with details' : ' key questions') + '</strong> — the same ones the reviewer shows. Every handout you picked is covered.</p>' +

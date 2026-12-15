@@ -47,7 +47,7 @@ Every handout used to give hundreds of questions, many of them the same fact ask
   section) or **detail** (the finer facts: why, how, numbers, figure readings).
 
 The Reviewer and the Exam use the key questions. **Include detail questions** (Reviewer menu, or the exam setup) adds the
-rest, so nothing from the handout is lost. The exam defaults to 35 multiple-choice items and takes questions from every
+rest, so nothing from the handout is lost. The exam uses every question by default (10, 20, 35 and 50 are shortcuts) and takes questions from every
 handout you picked, so no term is left out.
 
 ## Listen
