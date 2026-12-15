@@ -73,6 +73,15 @@
   }
   function acrFull(q) { var k = String(q.a).replace(/^(a|an|the)\s+/i, '').trim(); return q.h && q.h.acr && q.h.acr[k]; }
 
+  // ------------------------------------------------------------ key questions first, details on request
+  // Each question is level 1 (key: the concepts, lists and facts to know first) or 2 (detail). Details are the rest of the
+  // handout's facts; they are off by default and switched on from the reviewer or the exam setup (tools/curate.py decides the levels).
+  function useDetail() { return !!load('detail', false); }
+  function inSet(q) { return q.l !== 2 || useDetail(); }
+  function setOf(h) { return h.questions.filter(inSet); }
+  function detailCount(handouts) { return handouts.reduce(function (s, h) { return s + h.questions.filter(function (q) { return q.l === 2; }).length; }, 0); }
+  function setDetail(on) { save('detail', !!on); }
+
   // ------------------------------------------------------------ selection (what to review / quiz)
   function selection() {
     var s = load('selection', null);
@@ -97,11 +106,11 @@
   // ------------------------------------------------------------ dashboard
   function dashboard() {
     var progress = load('progress', {}), history = load('history', []), quiz = load('quiz', null);
-    var total = Object.keys(Q).length, mastered = 0, difficult = 0;
-    Object.keys(progress).forEach(function (id) { if (!Q[id]) return; if (progress[id].m) mastered++; if (progress[id].d) difficult++; });
+    var total = H.reduce(function (s, x) { return s + setOf(x).length; }, 0), mastered = 0, difficult = 0;
+    Object.keys(progress).forEach(function (id) { if (!Q[id] || !inSet(Q[id])) return; if (progress[id].m) mastered++; if (progress[id].d) difficult++; });
     var h = '<div class="page">' + head('Dashboard', 'StudyVault', H.length + ' handouts. Review or take an exam on one term, one subject, or everything. No time limit.');
     if (quiz) h += '<div class="notice notice-info resume"><div><strong>Exam in progress</strong> — ' + Object.keys(quiz.answers).length + ' of ' + quiz.items.length + ' answered.</div><a class="btn btn-primary btn-sm" href="#/quiz">Resume exam</a></div>';
-    h += '<div class="stats-row">' + tile('Handouts', H.length) + tile('Questions', total.toLocaleString()) + tile('Mastered', mastered) + tile('Difficult', difficult) +
+    h += '<div class="stats-row">' + tile('Handouts', H.length) + tile(useDetail() ? 'Questions (with details)' : 'Key questions', total.toLocaleString(), useDetail() ? '' : '+' + detailCount(H).toLocaleString() + ' more in detail') + tile('Mastered', mastered) + tile('Difficult', difficult) +
       tile('Exams taken', history.length) + tile('Latest exam', history.length ? pct(history[0].correct, history[0].total) + '%' : '—') + '</div>';
     // phones show the short label so all three fit in one row
     h += '<div class="btn-row sv-dash-actions"><button type="button" class="btn btn-primary" data-all="quiz" aria-label="Exam everything"><span class="sv-long">Exam everything</span><span class="sv-short" aria-hidden="true">Exam all</span></button>' +
@@ -148,7 +157,7 @@
   function card(title, handouts, key, withTerms) {
     var value = key.slice(key.indexOf(':') + 1), picks = termPicks[value] || [];
     var used = handouts.filter(function (x) { return !picks.length || picks.indexOf(x.term) !== -1; });
-    var n = used.reduce(function (s, x) { return s + x.questions.length; }, 0);
+    var n = used.reduce(function (s, x) { return s + setOf(x).length; }, 0);
     var chips = !withTerms ? '' : '<div class="src-terms sv-card-terms" role="group" aria-label="Terms">' + TERMS.filter(function (t) { return t !== 'No term folder'; }).map(function (t) {
       var has = handouts.some(function (x) { return x.term === t; });
       return '<button type="button" data-key="' + esc(value) + '" data-term="' + t + '" aria-pressed="' + (picks.indexOf(t) !== -1) + '"' + (has ? '' : ' disabled title="No handout for this term"') + '>' + t + '</button>';
@@ -161,7 +170,7 @@
   // ------------------------------------------------------------ handout picker
   function handoutsView() {
     var sel = selection(), shown = visible(sel), picked = chosen(sel);
-    var count = picked.reduce(function (s, x) { return s + x.questions.length; }, 0);
+    var count = picked.reduce(function (s, x) { return s + setOf(x).length; }, 0);
     function chips(label, key, values) {
       if (values.length < 2) return '';
       return '<div class="src-terms" role="group" aria-label="' + label + '"><span>' + label + ':</span>' + values.map(function (v) {
@@ -186,7 +195,7 @@
         h += '<h3 class="prep-group"><label><input type="checkbox" data-subject="' + esc(k) + '"' + (all ? ' checked' : '') + '> ' + esc(x.subject) + ' <span class="muted small">' + esc(groupName(x)) + '</span></label></h3>';
       }
       h += '<article class="src-cat' + (on ? ' picked' : '') + '"><label><input type="checkbox" data-handout="' + x.id + '"' + (on ? ' checked' : '') + '><span><strong>' + esc(x.title) + '</strong><small>' +
-        esc(x.term) + ' · ' + x.questions.length + ' questions</small></span></label><div class="src-cat-actions"><a class="prep-btn ghost" href="#/read/' + x.id + '">Read</a></div></article>';
+        esc(x.term) + ' · ' + setOf(x).length + ' questions</small></span></label><div class="src-cat-actions"><a class="prep-btn ghost" href="#/read/' + x.id + '">Read</a></div></article>';
     });
     if (!shown.length) h += '<p class="prep-empty">No handouts match these filters.</p>';
     root.innerHTML = h + '</div></div>';
@@ -233,18 +242,21 @@
     function draw() {
       sayStop();
       var list = base.filter(function (h) { return !reviewState.term || h.term === reviewState.term; });
-      var progress = load('progress', {}), questions = poolOf(list), n = 0;
+      var progress = load('progress', {}), questions = poolOf(list), n = 0, more = detailCount(list);
       var h = '<div class="page page-review"><div class="rv-bar" id="rvBar"><div class="rv-row">' +
         '<button type="button" class="rv-icon" id="rvBack" aria-label="Back">' + ICON_BACK + '</button>' +
         '<input type="search" id="rvSearch" class="rv-search" placeholder="Search" aria-label="Search this review" autocomplete="off" value="' + esc(reviewState.search || '') + '">' +
         '<button type="button" class="rv-icon" data-theme-toggle aria-label="Switch between light and dark mode">' + ICON_THEME + '</button>' +
         '<button type="button" class="rv-icon" id="rvFilter" aria-expanded="false" aria-label="Handouts and display options">' + ICON_FILTER + '</button></div>' +
         '<div class="rv-sheet" id="rvPanel" hidden><label class="switch"><input type="checkbox" id="rvHide"' + (reviewState.hide ? ' checked' : '') + '> <span>Hide answers</span></label>' +
+        '<label class="switch"><input type="checkbox" id="rvDetail"' + (useDetail() ? ' checked' : '') + '> <span>Include detail questions (' + more.toLocaleString() + ' more)</span></label>' +
         '<h2 class="rv-panel-title">' + list.length + ' handout' + (list.length === 1 ? '' : 's') + '</h2><ol class="outline-list">' + list.map(function (x) {
-          return '<li><button type="button" class="outline-cat" data-jump="' + x.id + '">' + esc(x.title) + ' <span class="muted">' + x.questions.length + '</span></button></li>';
+          return '<li><button type="button" class="outline-cat" data-jump="' + x.id + '">' + esc(x.title) + ' <span class="muted">' + setOf(x).length + '</span></button></li>';
         }).join('') + '</ol></div></div>';
 
-      h += '<section class="rv-main"><header class="rv-head"><h1 class="rv-cat">' + esc(label(base)) + '</h1><p class="rv-sub">' + questions.length + ' questions · ' + esc(reviewState.term || 'All terms') + '</p>';
+      h += '<section class="rv-main"><header class="rv-head"><h1 class="rv-cat">' + esc(label(base)) + '</h1><p class="rv-sub">' + questions.length + (useDetail() ? ' questions with details' : ' key questions') + ' · ' + esc(reviewState.term || 'All terms') + '</p>' +
+        '<p class="rv-sub rv-detail-line">' + (useDetail() ? 'Showing everything, including the finer facts. ' : (more ? more.toLocaleString() + ' finer facts are left out so the main ideas stand out. ' : '')) +
+        (more ? '<button type="button" class="sv-link" id="rvDetailBtn">' + (useDetail() ? 'Key questions only' : 'Add the details') + '</button>' : '') + '</p>';
       if (terms.length > 1) h += '<div class="src-terms sv-card-terms" role="group" aria-label="Term">' + [''].concat(terms).map(function (t) {
         return '<button type="button" data-tab="' + t + '" aria-pressed="' + (reviewState.term === t) + '">' + (t || 'All') + '</button>';
       }).join('') + '</div>';
@@ -253,7 +265,7 @@
 
       list.forEach(function (x) {
         h += '<section class="sv-group" id="g-' + x.id + '"><h2 class="section-title">' + esc(x.title) + '</h2><p class="rv-sub">' + esc(where(x)) + ' · ' + handoutBtnHtml(x.id, 1, '', '', 'Read handout', 'Back to reviewer') + '</p><ol class="rv-list">' +
-          x.questions.map(function (q) {
+          setOf(x).map(function (q) {
             var p = progress[q.id] || {};
             return '<li class="rv-q" data-qid="' + q.id + '"><div class="rv-lead"><span class="rv-num">' + (++n) + '.</span><div class="rv-reply">' +
               (!reviewState.hide || shown[q.id] ? answerHtml(q) : '<button type="button" class="rv-reveal" data-reveal="' + q.id + '">Show answer</button>') + '</div>' +
@@ -272,6 +284,9 @@
       byId('rvBack').onclick = function () { go('#/'); };
       byId('rvFilter').onclick = function () { panel(!panelOpen); };
       byId('rvListen').onclick = function () { var items = reviewSayItems(); sayStart(items, firstOnScreen(items, byId('rvBar'))); };
+      function flipDetail(on) { setDetail(on); shown = {}; var y = window.scrollY; draw(); window.scrollTo(0, y); }
+      byId('rvDetail').onchange = function () { flipDetail(this.checked); };
+      if (byId('rvDetailBtn')) byId('rvDetailBtn').onclick = function () { flipDetail(!useDetail()); };
       byId('rvHide').onchange = function () { reviewState.hide = this.checked; shown = {}; var y = window.scrollY; draw(); window.scrollTo(0, y); panel(true); };
       function applySearch(val) {
         var term = val.trim().toLowerCase(), any = false;
@@ -473,7 +488,7 @@
     return { id: q.id, type: 'mc', choices: shuffle([q.id].concat(distractors(q).map(function (o) { return o.id; }))) };
   }
   // Everything shown in the reviewer is in the exam.
-  function poolOf(handouts) { return handouts.reduce(function (all, h) { return all.concat(h.questions); }, []); }
+  function poolOf(handouts) { return handouts.reduce(function (all, h) { return all.concat(setOf(h)); }, []); }
   function startQuiz(items, label) {
     save('quiz', { label: label, items: items, answers: {}, current: 0, startedAt: Date.now() });
     go('#/quiz');
@@ -485,34 +500,55 @@
     return (subjects.length === 1 ? subjects[0] : subjects.length + ' subjects') + (terms.length === 1 ? ' · ' + terms[0] : '');
   }
 
+  // An exam of n questions that reaches every handout: each handout gets a share (a long handout a bit more, not all of it),
+  // so a big prelim handout cannot crowd out the final ones.
+  function balanced(handouts, n) {
+    var lists = handouts.map(function (h) { return shuffle(setOf(h).slice()); }).filter(function (l) { return l.length; });
+    var total = lists.reduce(function (s, l) { return s + l.length; }, 0);
+    if (n >= total) return [].concat.apply([], lists);
+    // one for every handout first (when there is room), then the rest by size, largest remainder first
+    var floor = n >= lists.length ? 1 : 0, rest = n - floor * lists.length;
+    var weight = lists.map(function (l) { return Math.sqrt(l.length); }), sum = weight.reduce(function (a, b) { return a + b; }, 0);
+    var exact = lists.map(function (l, i) { return rest * weight[i] / sum; });
+    var take = lists.map(function (l, i) { return Math.min(l.length, floor + Math.floor(exact[i])); });
+    var order = lists.map(function (_, i) { return i; }).sort(function (x, y) { return (exact[y] % 1) - (exact[x] % 1); });
+    var left = n - take.reduce(function (a, b) { return a + b; }, 0);
+    for (var round = 0; left > 0 && round < 50; round++) {
+      var moved = false;
+      order.forEach(function (i) { if (left > 0 && take[i] < lists[i].length) { take[i]++; left--; moved = true; } });
+      if (!moved) break;
+    }
+    return [].concat.apply([], lists.map(function (l, i) { return l.slice(0, take[i]); }));
+  }
+  var EXAM_SIZE = 35;
   function quizSetup() {
     var list = chosen(selection()), prefs = load('prefs', { typed: false, shuffle: true });
     var h = '<div class="page narrow">' + head('Exam', 'Exam settings');
     if (load('quiz', null)) h += '<div class="notice notice-warn xs-active"><span><strong>Unfinished exam</strong> — starting a new one replaces it.</span><a class="btn btn-primary btn-sm" href="#/quiz">Resume</a></div>';
-    var pool = poolOf(list);
+    var pool = poolOf(list), more = detailCount(list), size = Math.min(EXAM_SIZE, pool.length);
     if (!pool.length) { root.innerHTML = h + '<div class="empty-state"><p class="muted">No questions selected.</p><a class="btn btn-primary" href="#/handouts">Choose handouts</a></div></div>'; return; }
     function radio(value, text, on) { return '<label class="radio"><input type="radio" name="qType" value="' + value + '"' + (on ? ' checked' : '') + '> <span>' + text + '</span></label>'; }
-    h += '<form class="panel exam-form" id="quizForm" novalidate><p class="xs-set">' + esc(label(list)) + '<br><strong>' + pool.length.toLocaleString() + ' questions</strong> — everything in the reviewer for this selection</p>' +
+    h += '<form class="panel exam-form" id="quizForm" novalidate><p class="xs-set">' + esc(label(list)) + '<br><strong>' + pool.length.toLocaleString() + (useDetail() ? ' questions with details' : ' key questions') + '</strong> — the same ones the reviewer shows. Every handout you picked is covered.</p>' +
       '<fieldset class="field"><legend>Answer by</legend><div class="xs-row">' + radio('mc', 'Multiple choice', !prefs.typed) + radio('typed', 'Typing the answer', prefs.typed) + '</div></fieldset>' +
-      '<div class="field"><label for="qCount">Questions</label><div class="field-row"><input type="number" id="qCount" min="1" max="' + pool.length + '" value="' + pool.length + '" inputmode="numeric">' +
-      [10, 20, 50].filter(function (n) { return n < pool.length; }).map(function (n) { return '<button type="button" class="btn btn-ghost btn-sm" data-count="' + n + '">' + n + '</button>'; }).join('') +
+      '<div class="field"><label for="qCount">Questions</label><div class="field-row"><input type="number" id="qCount" min="1" max="' + pool.length + '" value="' + size + '" inputmode="numeric">' +
+      [10, 20, EXAM_SIZE, 50].filter(function (n) { return n < pool.length; }).map(function (n) { return '<button type="button" class="btn btn-ghost btn-sm" data-count="' + n + '">' + n + '</button>'; }).join('') +
       '<button type="button" class="btn btn-ghost btn-sm" data-count="' + pool.length + '">All</button></div></div>' +
+      (more ? '<div class="xs-row"><label class="switch"><input type="checkbox" id="qDetail"' + (useDetail() ? ' checked' : '') + '> <span>Include detail questions (' + more.toLocaleString() + ' more)</span></label></div>' : '') +
       '<div class="xs-row"><label class="switch"><input type="checkbox" id="qShuffle"' + (prefs.shuffle ? ' checked' : '') + '> <span>Shuffle questions</span></label></div>' +
       '<div class="btn-row xs-buttons"><a class="btn btn-ghost" href="#/handouts">Change handouts</a><button type="submit" class="btn btn-primary" id="qStart">Start exam</button></div></form></div>';
     root.innerHTML = h;
     each('[data-count]', function (b) { b.onclick = function () { byId('qCount').value = b.getAttribute('data-count'); }; });
+    if (byId('qDetail')) byId('qDetail').onchange = function () { setDetail(this.checked); quizSetup(); };
     byId('quizForm').onsubmit = function (e) {
       e.preventDefault();
       var n = parseInt(byId('qCount').value, 10);
       if (!(n >= 1)) { toast('Enter how many questions.', 'warn'); return; }
       var typed = root.querySelector('input[name="qType"]:checked').value === 'typed', mix = byId('qShuffle').checked;
       save('prefs', { typed: typed, shuffle: mix });
-      var take = pool.map(function (_, i) { return i; });
-      if (mix) shuffle(take);
-      else if (n < pool.length) shuffle(take);
-      take = take.slice(0, n);
-      if (!mix) take.sort(function (a, b) { return a - b; });
-      startQuiz(take.map(function (i) { return makeItem(pool[i], typed); }), label(list));
+      var picked = balanced(list, Math.min(n, pool.length));
+      if (mix) shuffle(picked);
+      else picked.sort(function (a, b) { return pool.indexOf(a) - pool.indexOf(b); });
+      startQuiz(picked.map(function (q) { return makeItem(q, typed); }), label(list));
     };
   }
 
@@ -1051,7 +1087,7 @@
   // Text is cleaned for the ear first: brackets, acronym-only asides, bullets and symbols are never read out,
   // blanks are read as "blank", and an acronym gets its full form spoken the first time it comes up.
   var synth = window.speechSynthesis || null;
-  var say = { items: [], i: 0, c: 0, chunks: null, playing: false, gen: 0, timer: 0, u: null, bar: null, lit: null };
+  var say = { items: [], i: 0, c: 0, chunks: null, playing: false, gen: 0, timer: 0, u: null, bar: null, lit: null, est: 0, scrolled: 0, cps: {} };
   var NOVELTY = /^(albert|bad news|bahh|bells|boing|bubbles|cellos|good news|jester|organ|pipe organ|superstar|trinoids|whisper|wobble|zarvox|deranged|hysterical|fred|junior|ralph|kathy|grandma|grandpa|rocko|eddy|flo|reed|sandy|shelley)\b/i;
   function voiceScore(v) {
     if (!/^en([-_]|$)/i.test(v.lang)) return 0;
@@ -1131,14 +1167,140 @@
     });
     return out;
   }
+  // Words of a spoken text: the key used to match it with the words on screen (letters and digits only), and where each starts.
+  // "/" splits a word on both sides ("and/or" is "and or" when spoken); a bare symbol has no key.
+  function wordsOf(text) {
+    var out = [], re = /[^\s\/]+/g, m;
+    text = String(text);
+    while ((m = re.exec(text))) out.push({ k: wordKey(m[0]), s: m.index });
+    return out;
+  }
+  var SYMBOL_SAID = { '&': 'and', '=': 'equals', '+': 'plus', '→': 'to', '->': 'to', '=>': 'to', '⇒': 'to' };
+  function wordKey(w) {
+    if (/^_+$/.test(w)) return 'blank'; // a blank in a question is read as "blank"
+    return (SYMBOL_SAID[w] || w).normalize('NFKC').toLowerCase().replace(/[^a-z0-9]/g, '');
+  }
   function chunksOf(item) {
     var out = [];
     item.parts().forEach(function (p) {
-      chunkText(p.t || '').forEach(function (t, k) { out.push({ t: t, wait: k ? 0 : p.wait || 0, on: k ? null : p.on }); });
+      var part = { at: p.at, spoken: [], map: null, disp: null, fwd: null };
+      chunkText(p.t || '').forEach(function (t, k) {
+        var words = wordsOf(t), ch = { t: t, wait: k ? 0 : p.wait || 0, on: k ? null : p.on, part: part, base: part.spoken.length, starts: words.map(function (w) { return w.s; }) };
+        words.forEach(function (w) { part.spoken.push(w.k); });
+        out.push(ch);
+      });
     });
     return out;
   }
+
+  // ---- Follow along: the word being spoken is marked on screen, word by word.
+  // The browser tells us the character it has reached (boundary events); the spoken words are lined up with the
+  // words shown on screen, since what is shown and what is said differ (acronym full forms, "blank", brackets left out).
+  var WORD_HL = (window.CSS && CSS.highlights && window.Highlight) ? new Highlight() : null;
+  if (WORD_HL) CSS.highlights.set('sv-word', WORD_HL);
+  var wordOn = null; // the word span currently marked (when the Highlight API is missing)
+  function dispTokens(el) {
+    var out = [];
+    if (!WORD_HL && el.querySelector('.sv-w')) { // wrapped on an earlier reading
+      Array.prototype.forEach.call(el.querySelectorAll('.sv-w'), function (sp) { out.push({ k: wordKey(sp.textContent), span: sp }); });
+      return out;
+    }
+    var walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null), node, list = [];
+    while ((node = walker.nextNode())) list.push(node);
+    list.forEach(function (n) {
+      var re = /[^\s\/]+/g, m, text = n.nodeValue;
+      if (WORD_HL) { while ((m = re.exec(text))) out.push({ k: wordKey(m[0]), node: n, a: m.index, b: m.index + m[0].length }); return; }
+      // no Highlight API: every word of this text gets its own span, once
+      var frag = document.createDocumentFragment(), last = 0, count = 0;
+      while ((m = re.exec(text))) {
+        if (m.index > last) frag.appendChild(document.createTextNode(text.slice(last, m.index)));
+        var sp = document.createElement('span');
+        sp.className = 'sv-w';
+        sp.textContent = m[0];
+        frag.appendChild(sp);
+        out.push({ k: wordKey(m[0]), span: sp });
+        last = m.index + m[0].length;
+        count++;
+      }
+      if (!count) return;
+      if (last < text.length) frag.appendChild(document.createTextNode(text.slice(last)));
+      n.parentNode.replaceChild(frag, n);
+    });
+    return out;
+  }
+  // Longest common run of equal words, in order: each spoken word -> the word on screen it is, or -1.
+  function alignWords(spoken, disp) {
+    var n = spoken.length, m = disp.length, map = new Array(n), i, j;
+    for (i = 0; i < n; i++) map[i] = -1;
+    if (!n || !m) return map;
+    var w = m + 1, t = new Uint16Array((n + 1) * w);
+    for (i = n - 1; i >= 0; i--) for (j = m - 1; j >= 0; j--) {
+      t[i * w + j] = spoken[i] && spoken[i] === disp[j].k ? t[(i + 1) * w + j + 1] + 1 : Math.max(t[(i + 1) * w + j], t[i * w + j + 1]);
+    }
+    i = 0; j = 0;
+    while (i < n && j < m) {
+      if (spoken[i] && spoken[i] === disp[j].k) { map[i++] = j++; }
+      else if (t[(i + 1) * w + j] >= t[i * w + j + 1]) i++;
+      else j++;
+    }
+    return map;
+  }
+  function sayAlign(part) {
+    var el = part.at && part.at();
+    part.disp = el ? dispTokens(el) : [];
+    part.map = alignWords(part.spoken, part.disp);
+    var last = -1;
+    part.fwd = part.map.map(function (d) { if (d >= 0) last = d; return last; }); // a word with no match keeps the last mark
+  }
+  function sayClearWord() {
+    if (WORD_HL) WORD_HL.clear();
+    if (wordOn) { wordOn.classList.remove('sv-w-on'); wordOn = null; }
+  }
+  function sayMark(ch, charIndex) {
+    var part = ch.part;
+    if (!part || !part.fwd) return;
+    var at = 0;
+    while (at + 1 < ch.starts.length && ch.starts[at + 1] <= charIndex) at++;
+    var d = part.fwd[ch.base + at];
+    if (d === undefined || d < 0) { sayClearWord(); return; }
+    var tok = part.disp[d], box;
+    if (WORD_HL) {
+      if (!tok.node.isConnected) return;
+      var r = document.createRange();
+      r.setStart(tok.node, tok.a); r.setEnd(tok.node, tok.b);
+      WORD_HL.clear(); WORD_HL.add(r);
+      box = r.getBoundingClientRect();
+    } else {
+      if (wordOn) wordOn.classList.remove('sv-w-on');
+      wordOn = tok.span; wordOn.classList.add('sv-w-on');
+      box = wordOn.getBoundingClientRect();
+    }
+    // keep the word in view, clear of the sticky bar on top and the player at the bottom
+    var bar = root.querySelector('.sv-read-bar, .rv-bar'), top = (bar ? bar.getBoundingClientRect().bottom : 70) + 16, bottom = window.innerHeight - 130;
+    if ((box.top < top || box.bottom > bottom) && Date.now() - say.scrolled > 500) {
+      say.scrolled = Date.now();
+      window.scrollBy({ top: box.top - window.innerHeight * 0.38, behavior: 'smooth' });
+    }
+  }
+  // Voices that do not report words (online voices in Chrome): the mark follows an estimate of the speaking speed,
+  // learned from the sentences already read with that voice.
+  var CPS = 14; // characters per second at normal speed, until learned
+  function sayEstimate(ch, u, t0, gen) {
+    var key = (u.voice && u.voice.name) || 'default', rate = u.rate || 1;
+    var cps = (say.cps[key] || CPS) * rate, len = ch.t.length;
+    say.est = setInterval(function () {
+      if (gen !== say.gen) { clearInterval(say.est); return; }
+      sayMark(ch, Math.min(len - 1, Math.max(0, Math.floor(((performance.now() - t0) / 1000 - 0.15) * cps))));
+    }, 70);
+  }
+  function sayLearn(ch, u, t0) {
+    var key = (u.voice && u.voice.name) || 'default', secs = (performance.now() - t0) / 1000 - 0.15;
+    if (secs < 0.8 || ch.t.length < 20) return;
+    var now = ch.t.length / secs / (u.rate || 1);
+    say.cps[key] = say.cps[key] ? say.cps[key] * 0.5 + now * 0.5 : now;
+  }
   function sayLight(item) {
+    sayClearWord();
     if (say.lit) say.lit.classList.remove('sv-speaking');
     var el = item && item.el();
     say.lit = el || null;
@@ -1161,11 +1323,26 @@
     say.timer = setTimeout(function () {
       if (gen !== say.gen) return;
       if (ch.on) ch.on();
-      var u = new SpeechSynthesisUtterance(ch.t), v = pickVoice();
+      if (ch.part && !ch.part.map) sayAlign(ch.part);
+      var u = new SpeechSynthesisUtterance(ch.t), v = pickVoice(), t0 = 0, heard = 0;
       if (v) { u.voice = v; u.lang = v.lang; } else u.lang = 'en-US';
       u.rate = +load('rate', 1) || 1;
-      u.onend = function () { if (gen === say.gen) { say.c++; sayNext(); } };
+      u.onstart = function () {
+        if (gen !== say.gen) return;
+        t0 = performance.now();
+        sayMark(ch, 0);
+        // no word reports within half a second: follow the estimate instead
+        setTimeout(function () { if (gen === say.gen && !heard && t0) sayEstimate(ch, u, t0, gen); }, 500);
+      };
+      u.onboundary = function (e) {
+        if (gen !== say.gen || (e.name && e.name !== 'word')) return;
+        heard++;
+        clearInterval(say.est);
+        sayMark(ch, e.charIndex || 0);
+      };
+      u.onend = function () { clearInterval(say.est); if (gen === say.gen) { if (!heard && t0) sayLearn(ch, u, t0); say.c++; sayNext(); } };
       u.onerror = function (e) {
+        clearInterval(say.est);
         if (gen !== say.gen || e.error === 'interrupted' || e.error === 'canceled') return;
         if (e.error === 'not-allowed') { sayPlay(false); toast('Tap play to start reading.', 'info'); return; }
         if (v && /network|synthesis|voice|unavailable/.test(e.error || '') && !badVoice[v.name]) { badVoice[v.name] = 1; sayNext(); return; } // same sentence, next voice
@@ -1175,7 +1352,7 @@
       synth.speak(u);
     }, ch.wait || 0);
   }
-  function sayHalt() { say.gen++; clearTimeout(say.timer); if (synth) synth.cancel(); }
+  function sayHalt() { say.gen++; clearTimeout(say.timer); clearInterval(say.est); if (synth) synth.cancel(); }
   function sayPlay(on) { say.playing = on; sayHalt(); if (on) sayNext(); sayBarState(); audio.volume = on ? 0.1 : 0.35; }
   function sayGo(i) {
     if (i < 0 || i >= say.items.length) return;
@@ -1187,6 +1364,7 @@
     say.playing = false; sayHalt(); say.items = []; say.chunks = null;
     if (say.lit) say.lit.classList.remove('sv-speaking');
     say.lit = null;
+    sayClearWord();
     if (say.bar) say.bar.remove();
     say.bar = null;
     document.body.classList.remove('sv-saying');
@@ -1312,8 +1490,10 @@
           var done = seen[q.h.id] || (seen[q.h.id] = {}), answers = [].concat(q.a).map(function (a) { return sayText(a, q.h, done); });
           var hidden = !!root.querySelector('.rv-q[data-qid="' + id + '"] [data-reveal]');
           return [
-            { t: 'Number ' + num.replace(/\D/g, '') + '. ' + sentence(sayText(q.q, q.h, done, avoidOf(q))) },
+            { t: 'Number ' + num.replace(/\D/g, '') + '. ' + sentence(sayText(q.q, q.h, done, avoidOf(q))),
+              at: function () { return root.querySelector('.rv-q[data-qid="' + id + '"] .question-text'); } },
             { t: (q.k === 'enum' ? 'The answers are: ' + spokenList(answers) : 'Answer: ' + answers[0]) + '.', wait: hidden ? 3000 : 450,
+              at: function () { return root.querySelector('.rv-q[data-qid="' + id + '"] .rv-answer'); },
               on: function () { var b = root.querySelector('.rv-q[data-qid="' + id + '"] [data-reveal]'); if (b) b.click(); } }
           ];
         }
@@ -1328,13 +1508,16 @@
         key: 'b' + i, label: x.title, sub: 'Page ' + (b.p || 1), gap: b.t === 'h' ? 550 : 350,
         el: function () { return doc && doc.querySelector('[data-say-key="b' + i + '"]'); },
         parts: function () {
-          if (b.t === 'f') return [{ t: 'Figure. ' + sentence(sayText(b.c, x, done)) + ' ' + sentence(sayText(b.x, x, done)) }];
-          if (b.t !== 't') return [{ t: sentence(sayText(b.x, x, done)) }];
+          var me = function () { return doc && doc.querySelector('[data-say-key="b' + i + '"]'); };
+          if (b.t === 'f') return [{ t: 'Figure. ' + sentence(sayText(b.c, x, done)) + ' ' + sentence(sayText(b.x, x, done)), at: me }];
+          if (b.t !== 't') return [{ t: sentence(sayText(b.x, x, done)), at: me }];
           var head = b.r[0].map(function (c) { return sayText(c, x, done); });
-          var rows = b.r.slice(1).map(function (r) {
-            return { t: r.map(function (c, k) { var v = sayText(c, x, done); return !v ? '' : head[k] && head[k] !== v ? sentence(head[k] + ': ' + v) : sentence(v); }).join(' '), wait: 300 };
+          var rows = b.r.slice(1).map(function (r, n) {
+            return { t: r.map(function (c, k) { var v = sayText(c, x, done); return !v ? '' : head[k] && head[k] !== v ? sentence(head[k] + ': ' + v) : sentence(v); }).join(' '), wait: 300,
+              at: function () { var w = me(); return w && w.querySelectorAll('tbody tr')[n]; } };
           });
-          return [{ t: 'Table: ' + sentence(spokenList(head.filter(Boolean))) }].concat(rows, b.n ? [{ t: sentence(sayText(b.n, x, done)), wait: 300 }] : []);
+          return [{ t: 'Table: ' + sentence(spokenList(head.filter(Boolean))), at: function () { var w = me(); return w && w.querySelector('thead'); } }].concat(rows,
+            b.n ? [{ t: sentence(sayText(b.n, x, done)), wait: 300, at: function () { var w = me(), n = w && w.nextElementSibling; return n && n.classList.contains('sv-table-note') ? n : null; } }] : []);
         }
       };
     });

@@ -25,6 +25,7 @@ import questions_nt2
 from reviewed import ADD, DROP, FIX, LISTS, PICTURE_TABLES, TITLES
 from acronyms import GLOSSARY, ONLY
 from figures import FIGURES
+from curate import curate, curate_subject
 
 WRITTEN = [questions_cgp, questions_gd, questions_itsm, questions_ias, questions_nt2]  # questions written by hand, sentence by sentence
 
@@ -664,7 +665,7 @@ def main(sources):
     final = os.path.join(ROOT, 'handouts')
     target = final + '.new'  # swapped in only after every check has passed
     shutil.rmtree(target, ignore_errors=True)
-    handouts, used, unreadable = [], set(), []
+    handouts, used, unreadable, raw = [], set(), [], 0
     for item in items:
         program, year, sem, subject, term = classify(item['source'], item['rel'])
         blocks = blocks_of(item['pages'])
@@ -679,13 +680,15 @@ def main(sources):
         shutil.copyfile(item['path'], dest)
         questions = in_reading_order(item['pages'], reviewed(item['id'], item['pages'],
                                                              term_questions(blocks) + enum_questions(blocks)))
-        for q in questions:  # from the content, so saved progress never moves to another question
-            q['id'] = '%s-%s' % (item['id'], hashlib.sha1(json.dumps([q['k'], q['a'], q['q']]).encode()).hexdigest()[:8])
         handouts.append(dict(id=item['id'], program=program, year=year, sem=sem, subject=subject, term=term,
                              title=TITLES.get(item['id']) or title_of(item, blocks), n=number_of(item['name']), file='handouts/' + rel,
                              blocks=reader_blocks(item), questions=questions))
         handouts[-1]['acr'] = acronyms_of(item['id'], subject, handouts[-1]['blocks'], questions)
         unreadable += check_figures(item['id'], item['rel'], questions, handouts[-1]['blocks'])
+        raw += len(questions)
+        questions = curate(handouts[-1])['questions']  # repeats out, key questions marked (tools/curate.py)
+        for q in questions:  # from the content, so saved progress never moves to another question
+            q['id'] = '%s-%s' % (item['id'], hashlib.sha1(json.dumps([q['k'], q['a'], q['q']]).encode()).hexdigest()[:8])
     lost = set(PICTURE_TABLES) - {h['id'] for h in handouts}
     if lost:
         sys.exit('PICTURE_TABLES: no handout with id %s' % ', '.join(sorted(lost)))
@@ -701,6 +704,8 @@ def main(sources):
         used = {k for h in handouts if h['subject'].startswith(name) for k in h['acr']}
         if set(table) - used:
             sys.exit('acronyms.py: not used in any %s handout: %s' % (name, ', '.join(sorted(set(table) - used))))
+    for name in sorted({h['subject'] for h in handouts}):  # repeats between a subject's handouts, prelim to final
+        curate_subject([h for h in handouts if h['subject'] == name])
     order = TERMS + [NO_TERM]
     handouts.sort(key=lambda h: (h['program'], h['year'] == 'Other Subjects', -ord(h['year'][0]), h['sem'], subject_rank(h['subject']),
                                  h['subject'], order.index(h['term']), h['n'], h['title']))
@@ -712,7 +717,9 @@ def main(sources):
         json.dump(handouts, fh, ensure_ascii=False, separators=(',', ':'))
         fh.write(';\n')
     total = sum(len(h['questions']) for h in handouts)
-    print('%d handouts, %d questions' % (len(handouts), total))
+    key = sum(1 for h in handouts for q in h['questions'] if q['l'] == 1)
+    print('%d handouts, %d questions (%d key, %d detail; %d repeats or stand-alone-less prompts dropped from %d)' % (
+        len(handouts), total, key, total - key, raw - total, raw))
     for rel, why in skipped:
         print('skipped:', rel, '-', why)
     for h in handouts:

@@ -36,10 +36,24 @@ the build stops if anything in it is not in the PDF. A newly added handout has a
 
 Text is extracted automatically, so check **Open PDF** if a question reads oddly.
 
+## Key questions first
+
+Every handout used to give hundreds of questions, many of them the same fact asked two or three ways. `tools/curate.py`
+(run by the build) now:
+
+- drops a fact asked twice, inside a handout and between the handouts of a subject, prelim to final, and prompts that
+  only make sense after the sentence before them;
+- marks each remaining question **key** (the concepts the handout names, short lists, one per fact, spread over every
+  section) or **detail** (the finer facts: why, how, numbers, figure readings).
+
+The Reviewer and the Exam use the key questions. **Include detail questions** (Reviewer menu, or the exam setup) adds the
+rest, so nothing from the handout is lost. The exam defaults to 35 multiple-choice items and takes questions from every
+handout you picked, so no term is left out.
+
 ## Listen
 
 **Listen** in the Reviewer and in **Read handout** reads aloud with the device's own voice (free, works offline with a
-built-in voice). It starts at what is on screen, highlights what it is reading, and tapping a question or paragraph
+built-in voice). It starts at what is on screen, highlights the item it is reading and marks the word being said (word by word), and tapping a question or paragraph
 reads from there. Brackets, acronym-only asides, citations, bullets and symbols are not read out; blanks are read as
 "blank", and an acronym's full form is said the first time it comes up. When answers are hidden, it waits a few
 seconds before saying the answer. Speed and voice are in the player; "Natural", "Premium" or "Enhanced" voices sound

@@ -349,3 +349,13 @@ body.sv-saying .toast-root { bottom: calc(96px + env(safe-area-inset-bottom)); }
   .sv-dash-actions .sv-long { display: none; }
   .sv-dash-actions .sv-short { display: inline; }
 }
+
+/* Listen: the word being read. Yellow marker with dark text, readable on both themes. */
+::highlight(sv-word) { background-color: #ffd23f; color: #14181f; }
+.sv-w-on { background-color: #ffd23f; color: #14181f; border-radius: 3px; box-shadow: 0 0 0 2px #ffd23f; }
+@media (forced-colors: active) { ::highlight(sv-word) { background-color: Highlight; color: HighlightText; } .sv-w-on { background: Highlight; color: HighlightText; } }
+
+/* key questions / details switch in the reviewer */
+.rv-detail-line { margin-top: -2px; }
+.sv-link { border: 0; background: none; padding: 0; margin-left: 2px; font: inherit; font-weight: 600; color: var(--accent-blue); text-decoration: underline; cursor: pointer; }
+.sv-link:hover { color: var(--accent-blue-hover); }
