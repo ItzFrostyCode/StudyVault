@@ -17,6 +17,10 @@ Nothing here adds text from outside the handout: a question keeps its own answer
 import re
 from functools import lru_cache
 
+PRIORITY = {'Computer Graphics Programming': 40}  # subjects to cover more closely: words per key question (maths and code need every term)
+# Questions picked by hand as key whatever their score: a piece of the prompt is enough to find each one.
+PROMOTE = ['refer to images applied to surfaces', 'commonly used illumination models', 'formula for vector addition',
+           'formula gives the length', 'refers to a location in space, specified relative']
 WORDS_PER_KEY = 85      # one key question for about this many words of a section of the handout
 
 ARTICLE = re.compile(r'^(a|an|the) ')
@@ -27,6 +31,7 @@ LOST = re.compile(
     r'such|these|those|this|that|likewise|similarly|thus|therefore|however|moreover|meanwhile)\b|'
     r'\b(such (access|associations|a )|the previous|the above|each of these|any of these)\b', re.I)
 # Only a mild problem: kept as detail, never key.
+FORMULA = re.compile(r'\bformula\b|[√=〈]|\bmatrix\b.*\bmultipl', re.I)
 FIGURE = re.compile(r'\b(in|from|of|on) (the )?figure\b|\bfigure \d|\bthe figure\b|\bthe (diagram|chart|picture|screenshot)\b', re.I)
 EXAMPLE = re.compile(r'\b(examples? of|for example|in the example|in this example|scenario|sample|compute|checked against)\b', re.I)
 CONTEXT = re.compile(r'^(besides|aside from|also|instead|then|and|in addition|according to the handout|in step \d|how (is|are|does|do) )|\bthe handout\b', re.I)
@@ -154,6 +159,8 @@ def score(q, concepts):
         s -= 3
     if q.get('img'):
         s -= 4
+    if FORMULA.search(q['q'] + ' ' + q['a']):
+        s += 3
     if CONTEXT.search(q['q']):
         s -= 4
     if FIGURE.search(q['q']):
@@ -186,6 +193,7 @@ def curate(h):
 
     # key questions: every section of the handout gets some, in proportion to its length, best ones first, one per fact
     sections = sections_of(h)
+    per = next((v for k, v in PRIORITY.items() if h['subject'].startswith(k)), WORDS_PER_KEY)
     for q in pool:
         q['_sec'] = section_of(q, sections)
     chosen = []
@@ -199,7 +207,7 @@ def curate(h):
     order = {id(q): i for i, q in enumerate(pool)}
     for number, words in sections['words'].items():
         mine = sorted((q for q in pool if q['_sec'] == number), key=lambda x: (-x['_s'], order[id(x)]))
-        want = round(words / WORDS_PER_KEY) if words >= 25 else 0
+        want = round(words / per) if words >= 25 else 0
         taken = 0
         for q in mine:  # a short list the handout gives is always key; it does not use up the section's share
             if q['k'] == 'enum' and q['_s'] >= 9 and room(q):
@@ -213,6 +221,7 @@ def curate(h):
                 chosen.append(q)
                 taken += 1
     key = {id(q) for q in chosen}
+    key |= {id(q) for q in pool if any(p.lower() in q['q'].lower() for p in PROMOTE)}
     for q in pool:
         q['l'] = 1 if id(q) in key else 2
         del q['_s'], q['_sec']
